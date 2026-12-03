@@ -16,6 +16,12 @@ const unsigned long ALIGNMENT_SETTLE_MS = 150UL;
 const float REACQUIRE_ANGLE_DEG = 15.0f;
 const float BOX_STOP_CM = 5.5f;             // Final stop: sensor to box face.
 
+// Between these sensor-to-box distances the camera can also see the tag on
+// TOP of the box, so the robot never looks for a tag from inside this band.
+const float CAMERA_BLIND_MIN_CM = 7.5f;
+const float CAMERA_BLIND_MAX_CM = 17.5f;
+const float CAMERA_BLIND_MARGIN_CM = 3.0f;  // Extra distance when backing out of the band.
+
 // Squaring the box: push it a little so its face turns flat against the robot.
 const float NUDGE_PUSH_CM = 3.0f;      // How far the box is pushed.
 const float BUMPER_LEAD_CM = 0.0f;     // Pushing surface ahead of the sensor face (+).
@@ -75,6 +81,16 @@ int driveToTag(int tag_id, float stop_cm) {
   stopDriving();
   unsigned long start_time = millis();
   TagPose pose = {0, 0.0f, 0.0f};
+
+  // 0. Inside the blind band the camera may lock onto the top tag instead:
+  //    back straight out of the band before looking.
+  const float clearance = ultrasonicRangeCM();
+  if (clearance >= CAMERA_BLIND_MIN_CM && clearance <= CAMERA_BLIND_MAX_CM) {
+    Serial.println(F("Too close for the camera. Backing off."));
+    if (!driveDistance(clearance - CAMERA_BLIND_MAX_CM - CAMERA_BLIND_MARGIN_CM)) {
+      stopDriving(); return -2;
+    }
+  }
 
   // 1. Search for the desired tag and calculate range and heading.
   while (millis() - start_time < SEARCH_TIMEOUT_MS) {
