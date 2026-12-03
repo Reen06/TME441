@@ -1,0 +1,35 @@
+{
+  // Run with: Terminal > Run Task... > "Arduino: Upload a sketch"
+  // Stop the Serial Monitor first, or the upload cannot open the port.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Arduino: Upload a sketch",
+      "type": "process",
+      "command": "${env:LOCALAPPDATA}\\Programs\\Arduino IDE\\resources\\app\\lib\\backend\\resources\\arduino-cli.exe",
+      "args": [
+        "compile",
+        "--upload",
+        "--fqbn", "arduino:avr:mega",
+        "--port", "COM4",
+        "--libraries", "${env:LOCALAPPDATA}\\Arduino15\\libraries",
+        "${workspaceFolder}\\stages\\${input:sketch}"
+      ],
+      "group": "build",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "sketch",
+      "type": "pickString",
+      "description": "Which sketch goes on the robot?",
+      "options": [
+        "Milestone 3\\tme441-milestone-3",
+        "Milestone 2 - Dead reckoning\\tme441-milestone-2",
+        "Milestone 2\\tme441-milestone-2"
+      ],
+      "default": "Milestone 3\\tme441-milestone-3"
+    }
+  ]
+}
