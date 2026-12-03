@@ -20,9 +20,10 @@ HUSKYLENS cam;
 const bool CALIBRATION_MODE = false;
 const int CALIBRATION_TAG_ID = 1;
 
-// true: only the claw runs, set up from the Serial Monitor (see
-// claw_calibration.ino). Change to false to run runProgram().
-const bool CLAW_CALIBRATION_MODE = false;
+// After power-on or reset the robot waits this long before it moves. Send
+// anything from the Serial Monitor during the wait to open claw calibration
+// instead (see claw_calibration.ino); type "run" there to start the program.
+const unsigned long START_DELAY_MS = 5000UL;
 
 /* A struct groups related variables together.
 *  TagPose contains the status, range, and heading of a detected tag.
@@ -35,7 +36,8 @@ struct TagPose {
 
 // Explicit declarations avoid Arduino's automatic struct-prototype issue.
 TagPose rangeAndHeadingToTag(int tag_id);
-int driveToTag(int tag_id);
+int driveToTag(int tag_id, float stop_cm);
+bool driveToBox(int tag_id);
 void stopDriving();
 bool driveDistance(float distance_cm);
 bool rotateCCW(float angle_degrees);
@@ -53,17 +55,41 @@ void clawHome();
 bool moveToGrabPosition();
 void grabBlock();
 void releaseBlock();
+void checkStop();
+void saveClaw();
 
 const int BLOCK_TAG_ID = 10;  // Tag on the box face to drive up to.
 
+/* Stop from the Serial Monitor: send anything (for example "stop") while the
+*  program is running. The wheels brake at once, the claw stops where it is,
+*  and claw calibration opens so any command can be typed. "run" there
+*  restarts the sketch from the top, so the program begins again.
+*  Called from every waiting loop: driving, delays, and claw moves.
+*/
+bool program_running = false;
+
+void checkStop() {
+  if (!program_running || !Serial.available()) return;
+  program_running = false;
+  motorHalt(LMOTOR);
+  motorHalt(RMOTOR);
+  saveClaw();                    // Remember where the claw stopped.
+  Serial.readStringUntil('\n');  // Discard the word that caused the stop.
+  Serial.println(F("STOPPED."));
+  clawCalibration();             // Returns when "run" is typed.
+  Serial.flush();
+  noInterrupts();
+  asm volatile("jmp 0");         // Restart the sketch.
+}
+
 // ===================== YOUR PROGRAM: edit this =====================
-// Runs once after startup when CLAW_CALIBRATION_MODE is false. Building blocks:
-//   driveToTag(id)         find the tag, stop centred 5.5 cm away (1 = success)
+// Runs once after the startup wait. Building blocks:
+//   driveToBox(id)         find the tag, nudge the box square, stop 5.5 cm away
 //   moveToGrabPosition()   sidestep so the claw is over the box
 //   grabBlock() / releaseBlock()
 //   driveDistance(cm) / rotateCCW(deg) / returnToStart()
 void runProgram() {
-  if (driveToTag(BLOCK_TAG_ID) != 1) return;
+  if (!driveToBox(BLOCK_TAG_ID)) return;
   if (!moveToGrabPosition()) return;
   grabBlock();
   driveDistance(-20.0f);
@@ -83,8 +109,14 @@ int main() {
   initRangeSensor();
   initClaw();
 
-  // Claw calibration: needs no camera and never drives the wheels.
-  if (CLAW_CALIBRATION_MODE) clawCalibration();
+  // Startup wait: nothing moves yet. Any Serial input opens claw calibration.
+  Serial.println(F("MILESTONE 3. Program starts in 5 s."));
+  Serial.println(F("Send anything now to calibrate the claw instead."));
+  unsigned long wait_start = millis();
+  while (millis() - wait_start < START_DELAY_MS) {
+    if (Serial.available()) { clawCalibration(); break; }
+    delay(10);
+  }
 
   // Configure HuskyLens camera
   unsigned long start_time = millis();
@@ -117,8 +149,10 @@ int main() {
 
   // Define the initial axle-center position and heading as (0, 0, 0).
   initOdometry();
+  program_running = true;  // From here on, Serial input stops the robot.
   clawHome();
   runProgram();
+  Serial.println(F("Program finished. Send anything to open claw calibration."));
 
   // Stay stopped when the program ends or gives up.
   stopDriving();

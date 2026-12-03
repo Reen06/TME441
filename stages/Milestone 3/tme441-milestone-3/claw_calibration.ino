@@ -1,9 +1,10 @@
 /*
  * claw_calibration.ino - Set up the claw from the Serial Monitor (9600 baud).
  *
- * Runs instead of the normal program when CLAW_CALIBRATION_MODE is true.
- * Every change is saved to EEPROM straight away, so it is still there after
- * a restart or a new upload. The wheels never move in this mode.
+ * Opens when anything is sent during the 5 s startup wait. Every change is
+ * saved to EEPROM straight away, so it is still there after a restart or a
+ * new upload. The wheels never move here; "run" leaves and starts the program.
+ * It also opens when anything is sent while the program is running (a stop).
  *
  * Procedure:
  *   1. Put the arm AND the assembly fully down by hand, then type:  zero
@@ -39,6 +40,7 @@ void printClawHelp() {
   Serial.println(F("  test assy      down -> up -> wait 2 s -> down"));
   Serial.println(F("  test grab      pick up, hold 5 s, put down, let go, up"));
   Serial.println(F("  show           print the saved settings"));
+  Serial.println(F("  run            leave calibration and start the program (WHEELS MOVE)"));
 }
 
 void printClawStatus() {
@@ -50,7 +52,7 @@ void printClawStatus() {
   Serial.println(claw.assy_reversed ? F(" rev, flipped") : F(" rev"));
 }
 
-// Never returns.
+// Returns only when "run" is typed.
 void clawCalibration() {
   printClawHelp();
   printClawStatus();
@@ -62,6 +64,7 @@ void clawCalibration() {
     if (line.length() == 0) continue;
     const float value = line.substring(line.lastIndexOf(' ') + 1).toFloat();
 
+    if (line == "run") return;
     if (line == "release") {
       arm_servo.detach();
       assyCoilsOff();

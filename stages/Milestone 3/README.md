@@ -11,9 +11,10 @@ Status:
 
 1. **Pick up the block** - the claw is calibrated and `test grab` works on
    the robot. Commands, functions, and edge cases are in [CLAW.md](CLAW.md).
-   Driving to the tag and the sidestep to the grab position are written but
-   not yet tested. Edit `runProgram()` in the main sketch to change what the
-   robot does.
+   The robot drives to the tag, nudges the box square, sidesteps, and grabs.
+   Edit `runProgram()` in the main sketch to change what the robot does.
+   Known issue: with the box at about 45 degrees the nudge jams on the
+   ultrasonic sensor and the box does not turn; a retry is not written yet.
 2. Tip/rotate the block - not started.
 3. Detect a failed rotation and retry - not started.
 

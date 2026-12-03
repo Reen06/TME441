@@ -26,10 +26,17 @@ flips are stored in the Mega's EEPROM, so they survive power-off and uploads.
 
 ## Calibration commands
 
-Available when `CLAW_CALIBRATION_MODE` is `true` in the main sketch. Serial
-Monitor at 9600 baud; any line ending works. Nothing moves at power-on, and
-the wheels never move in this mode. Every command ends by saving and printing
+After power-on or reset the robot prints `MILESTONE 3. Program starts in 5 s.`
+and waits. Send anything from the Serial Monitor (9600 baud, any line ending)
+during that wait to open calibration instead of running the program. The
+wheels never move in calibration; `run` leaves it and starts the program. Every command ends by saving and printing
 the positions.
+
+**Stopping a running program:** send anything (for example `stop`) while the
+program is running. The wheels brake, the claw stops where it is, and
+calibration opens so you can type any command. `run` then restarts the
+program from the beginning, after the 5 s wait. This needs the USB cable
+connected; untethered, use the power switch.
 
 ### Move
 
@@ -48,6 +55,7 @@ the positions.
 | `release` | Both motors off | |
 | `lock` | Both positions become 0, and the servo switches on at 0 % | |
 | `pos` or `show` | Print positions and settings | |
+| `run` | Leave calibration and start the program. **The wheels move.** | |
 
 ### Set up
 
@@ -118,7 +126,7 @@ Both set both positions to 0. `zero` moves nothing and leaves the servo off;
 
 ### Power, resets, and stalls
 
-- **Restart or new upload:** nothing moves in calibration mode. The servo
+- **Restart or new upload:** nothing moves during the startup wait or in calibration. The servo
   stays off until the first arm command, then switches on at the remembered
   position, so it should not jump.
 - **Power cut in the middle of a move:** positions are saved at the *end* of
@@ -138,7 +146,7 @@ Both set both positions to 0. `zero` moves nothing and leaves the servo off;
 
 ## Functions for your own program
 
-When `CLAW_CALIBRATION_MODE` is `false`, the robot starts the camera, moves
+After the 5 s startup wait (or `run`), the robot starts the camera, moves
 the claw to home (assembly up, arm open), and runs `runProgram()` in
 [tme441-milestone-3.ino](tme441-milestone-3/tme441-milestone-3.ino).
 
@@ -151,8 +159,9 @@ the claw to home (assembly up, arm open), and runs `runProgram()` in
 | `assyTo(revs)` | Assembly to any height from 0 to the up setting |
 | `grabBlock()` | arm open, assembly down, arm closed, assembly up |
 | `releaseBlock()` | assembly down, arm open, assembly up |
-| `moveToGrabPosition()` | From "centred on the box, sensor 5.5 cm away": claw home, back up, turn right, drive the diagonal, turn back. Ends 7.5 cm to the right, same heading. Returns `false` if a move fails. |
-| `driveToTag(id)` | Find the tag, centre on it, stop 5.5 cm away. Returns 1 on success. |
+| `moveToGrabPosition()` | From "centred on the box, sensor 5.5 cm away": claw home, back up 16 cm, turn 90 right, drive 5.5 cm, turn 90 left, lower the assembly (arm still open), drive 16.5 cm in. Ends 5.5 cm to the right, same heading, assembly down. Returns `false` if a move fails. |
+| `driveToBox(id)` | Find the tag and stop 5.5 cm away, push the box 3 cm so it turns square to the robot, back off 35 cm, then centre on the tag again and stop 5.5 cm away. Returns `false` on failure. Settings are at the top of `navigation.ino`. |
+| `driveToTag(id, stop_cm)` | Find the tag, centre on it, drive straight at it and stop `stop_cm` away. Returns 1 on success. |
 | `driveDistance(cm)` / `rotateCCW(deg)` | Straight move (negative = backward) / turn in place (negative = clockwise) |
 
 ## Settings in `claw.ino`
@@ -166,9 +175,9 @@ the claw to home (assembly up, arm open), and runs `runProgram()` in
 | `ASSY_START_REVS_S` | 0.07 | Assembly speed at the start and end of a move |
 | `ASSY_RAMP_REVS` | 0.05 | Distance spent speeding up and slowing down |
 | `ASSY_HOLD_WHEN_STOPPED` | false | Keep the stepper powered when stopped |
-| `GRAB_SHIFT_RIGHT_CM` | 7.5 | Sideways distance from robot centre to claw centre |
-| `GRAB_FORWARD_CM` | 0 | Finish closer to (+) or further from (-) the box |
-| `GRAB_TURN_DEG` | 30 | Angle of the diagonal sidestep |
+| `GRAB_BACK_CM` | 16 | How far the sidestep backs up before turning |
+| `GRAB_SHIFT_RIGHT_CM` | 5.5 | How far the sidestep moves the robot to the right |
+| `GRAB_FORWARD_CM` | 0.5 | Finish closer to (+) or further from (-) the box |
 | `DEFAULT_*` | | Used only on a board that has never been calibrated |
 
 The open setting, up setting, and direction flips are not in the code: set

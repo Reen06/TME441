@@ -44,6 +44,7 @@ void initOdometry() {
 
 // Integrate measured wheel displacements, not requested distances or angles.
 void updateOdometry() {
+  checkStop();  // Every driving and waiting loop passes through here.
   if (!odom_ready) return;
   const long current_l = enc_l.read();
   const long current_r = enc_r.read();

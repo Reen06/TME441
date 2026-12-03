@@ -14,7 +14,14 @@ const int CENTERED_READINGS_REQUIRED = 3;
 const unsigned long ALIGNMENT_TIMEOUT_MS = 30000UL;
 const unsigned long ALIGNMENT_SETTLE_MS = 150UL;
 const float REACQUIRE_ANGLE_DEG = 15.0f;
-const float MAX_FINAL_CLEARANCE_CM = 5.5f;  // Stop this far from the box face.
+const float BOX_STOP_CM = 5.5f;             // Final stop: sensor to box face.
+
+// Squaring the box: push it a little so its face turns flat against the robot.
+const float NUDGE_PUSH_CM = 3.0f;      // How far the box is pushed.
+const float BUMPER_LEAD_CM = 0.0f;     // Pushing surface ahead of the sensor face (+).
+const float NUDGE_BACK_CM = 35.0f;     // Back off this far so the camera sees the tag again.
+const int NUDGE_REPEATS = 1;           // Pushes before the final approach.
+
 const float FINAL_APPROACH_CM = 15.0f;
 const float APPROACH_SPEED_CM_S = 20.0f; // Maximum continuous forward speed.
 const float FINAL_SPEED_CM_S = 5.0f;    // Slow speed near the target.
@@ -58,12 +65,13 @@ float ultrasonicRangeCM() {
 /* Find and approach the specified April tag
 *
 *  @param tag_id ID number of the desired tag
+*  @param stop_cm Ultrasonic clearance to stop at
 *  @return
-*     1 = Success (valid clearance <= MAX_FINAL_CLEARANCE_CM after target alignment)
+*     1 = Success (valid clearance <= stop_cm after target alignment)
 *    -1 = Tag search timeout
 *    -2 = Communication, range sensor, or movement fault
 */
-int driveToTag(int tag_id) {
+int driveToTag(int tag_id, float stop_cm) {
   stopDriving();
   unsigned long start_time = millis();
   TagPose pose = {0, 0.0f, 0.0f};
@@ -175,7 +183,7 @@ int driveToTag(int tag_id) {
         Serial.println(F("ERROR: No valid ultrasonic echo."));
         return -2;
       }
-      if (measured <= MAX_FINAL_CLEARANCE_CM) {
+      if (measured <= stop_cm) {
         stopDriving();
         Serial.print(F("Arrival confirmed at "));
         Serial.print(measured); Serial.println(F(" cm"));
@@ -227,4 +235,23 @@ int driveToTag(int tag_id) {
   stopDriving();
   Serial.println(F("ERROR: Approach timeout."));
   return -2;
+}
+
+/* Drive to the box and leave it square on to the robot, BOX_STOP_CM away.
+*
+*  1. Centre on the tag and stop BOX_STOP_CM from the box.
+*  2. Nudge: drive slowly into the box and push it NUDGE_PUSH_CM. A box pushed
+*     by a flat surface turns until its face lies flat against that surface.
+*  3. Back off until the camera can see the tag again.
+*  4. Centre on the tag again and stop BOX_STOP_CM away. If the push slid the
+*     box sideways, this is where the robot follows it.
+*/
+bool driveToBox(int tag_id) {
+  for (int nudge = 0; nudge < NUDGE_REPEATS; nudge++) {
+    if (driveToTag(tag_id, BOX_STOP_CM) != 1) return false;
+    Serial.println(F("Nudging the box square."));
+    if (!driveDistance(BOX_STOP_CM - BUMPER_LEAD_CM + NUDGE_PUSH_CM)) return false;
+    if (!driveDistance(-NUDGE_BACK_CM)) return false;
+  }
+  return driveToTag(tag_id, BOX_STOP_CM) == 1;
 }

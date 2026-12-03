@@ -21,10 +21,11 @@
  *
  * Neither motor can be commanded below 0 or above its "up" setting. The up
  * settings, directions, and current positions live in EEPROM, so they survive
- * power-off. Set them with CLAW_CALIBRATION_MODE (see claw_calibration.ino).
+ * power-off. Set them in claw calibration (see claw_calibration.ino).
  *
  *   clawHome()            assembly up, arm up - use before driving
  *   grabBlock()           arm up -> assy down -> arm down (grip) -> assy up
+ *                         (after moveToGrabPosition the first two are already done)
  *   releaseBlock()        assy down -> arm up -> assy up
  *   moveToGrabPosition()  sidestep from "centred on the box" to "claw over the box"
  */
@@ -53,9 +54,9 @@ const float ASSY_MAX_UP_REVS = 10.0f;       // Largest "up" setting calibration 
 const bool ASSY_HOLD_WHEN_STOPPED = false;  // true = keep coils on (holds harder, runs warm).
 
 // --- Grab position, relative to "centred on the box, sensor 5.5 cm away" ---
-const float GRAB_SHIFT_RIGHT_CM = 7.5f;  // Claw centre is 7.5 cm left of robot centre.
-const float GRAB_FORWARD_CM = 0.0f;      // + = end closer to the box, - = further.
-const float GRAB_TURN_DEG = 30.0f;       // Angle of the diagonal sidestep.
+const float GRAB_BACK_CM = 16.0f;        // Back up this far before turning.
+const float GRAB_SHIFT_RIGHT_CM = 5.5f;  // Sidestep: 7.5 cm measured - 2 cm found by testing.
+const float GRAB_FORWARD_CM = 0.5f;      // + = end closer to the box, - = further.
 
 const unsigned long CLAW_SETTLE_MS = 400UL;  // Pause after each arm move.
 // =================================================================
@@ -95,6 +96,7 @@ void assyJog(long steps) {
   const long total = abs(steps);
   const float ramp_steps = ASSY_RAMP_REVS * ASSY_STEPS_PER_REV;
   for (long done = 0; done < total; done++) {
+    checkStop();
     claw.assy_steps += direction;
 
     // Full-step drive: two neighbouring coils on, advancing one coil per step.
@@ -141,8 +143,10 @@ void armTo(float percent, float speed_percent_s) {
     arm_servo.attach(ARM_SERVO_PIN);
   }
   while (degrees != target) {
+    checkStop();
     degrees += (target > degrees) ? 1 : -1;
     arm_servo.write(degrees);
+    claw.arm_percent = (claw.arm_reversed ? degrees : 180 - degrees) / 1.8f;
     delay((unsigned long)(1000.0f / (1.8f * speed_percent_s)));
   }
   claw.arm_percent = percent;
@@ -171,15 +175,15 @@ void clawHome() {
 /*
  * Start: robot centred on the box, ultrasonic sensor 5.5 cm from its face
  * (where driveToTag() stops). End: same heading, shifted so the claw is over
- * the box. Path: back up, turn right, drive the diagonal, turn back.
+ * the box. Path: back up, turn 90 right, sidestep, turn 90 left, lower the
+ * assembly with the arm still open, then drive in.
  */
 bool moveToGrabPosition() {
-  const float turn_rad = GRAB_TURN_DEG * PI / 180.0f;
-  const float diagonal_cm = GRAB_SHIFT_RIGHT_CM / sin(turn_rad);
-  const float back_cm = diagonal_cm * cos(turn_rad) - GRAB_FORWARD_CM;
   clawHome();
-  return driveDistance(-back_cm) && rotateCCW(-GRAB_TURN_DEG) &&
-         driveDistance(diagonal_cm) && rotateCCW(GRAB_TURN_DEG);
+  if (!(driveDistance(-GRAB_BACK_CM) && rotateCCW(-90.0f) &&
+        driveDistance(GRAB_SHIFT_RIGHT_CM) && rotateCCW(90.0f))) return false;
+  assyDown();  // Down before reaching the box, so it arrives at grab height.
+  return driveDistance(GRAB_BACK_CM + GRAB_FORWARD_CM);
 }
 
 // Pick the box up. The robot must already be in the grab position.
