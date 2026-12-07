@@ -312,6 +312,11 @@ code. They are set with `arm`, `assy`, and `flip`, and live on the Mega.
 - **Top tag.** Between 7.5 and 17.5 cm the camera can also see the tag on
   top of the box. The robot backs out of that band before looking, but the
   check relies on the ultrasonic sensor pointing at the box.
+- **The camera cannot see the box at 5 cm.** The requirement is to work
+  from 5 to 50 cm, so a start that close has to be handled with the
+  ultrasonic sensor instead (for example, back away until the camera can
+  see the tag). Not written. The blind-band check above only covers 7.5 to
+  17.5 cm.
 - **Camera range and centre constants** in `camera.ino` are still the
   provisional values from Milestone 2.
 
