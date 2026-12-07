@@ -7,6 +7,7 @@ over (rotating it) is the next goal and is not written yet.
 This page is the starting point for the team: what exists, how to run it,
 every command, and what does not work yet.
 [CLAW.md](CLAW.md) has the detailed claw reference and edge cases.
+[TESTING_LOG.md](TESTING_LOG.md) records every test and tuning step, for the report.
 
 - [What is programmed](#what-is-programmed)
 - [Getting started](#getting-started)
