@@ -212,3 +212,19 @@ bool rotateCCW(float angle_degrees) {
   // Opposite wheel directions make the robot spin around its center.
   return moveWheels(-wheel_arc_cm, wheel_arc_cm, TURN_SPEED_CM_S);
 }
+
+// --- Driving while something else is happening (used by the flip) ---
+// Run both wheels at a steady speed: negative = backward, 0 = brake.
+// Call it again and again from the other loop; the PID does the rest.
+void driveAtSpeed(float speed_cm_s) {
+  const float ticks_per_cm = ENCODER_TICKS_PER_WHEEL_REV / (PI * WHEEL_DIAMETER_CM);
+  const long ticks_s = (long)(speed_cm_s * ticks_per_cm);
+  updatePID(ticks_s, ticks_s, false);
+}
+
+// Distance rolled since the given encoder readings, averaged over both
+// wheels [cm]; negative = backward.
+float wheelTravelCM(long start_l, long start_r) {
+  const float ticks_per_cm = ENCODER_TICKS_PER_WHEEL_REV / (PI * WHEEL_DIAMETER_CM);
+  return ((enc_l.read() - start_l) + (enc_r.read() - start_r)) / 2.0f / ticks_per_cm;
+}

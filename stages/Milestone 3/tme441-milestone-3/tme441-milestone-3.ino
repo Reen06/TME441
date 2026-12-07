@@ -11,6 +11,7 @@
 #include <Servo.h>
 #include <EEPROM.h>
 #include "motor_control.h"
+#include "claw_settings.h"
 #include "HUSKYLENS.h"
 
 HUSKYLENS cam;
@@ -53,8 +54,9 @@ void initClaw();
 void clawCalibration();
 void clawHome();
 bool moveToGrabPosition();
-void grabBlock();
-void releaseBlock();
+void pickUp();
+void drop();
+bool flipTest();
 void checkStop();
 void saveClaw();
 
@@ -86,14 +88,12 @@ void checkStop() {
 // Runs once after the startup wait. Building blocks:
 //   driveToBox(id)         find the tag, nudge the box square, stop 5.5 cm away
 //   moveToGrabPosition()   sidestep so the claw is over the box
-//   grabBlock() / releaseBlock()
+//   pickUp() / drop() / flipBlock() / flipTest()
 //   driveDistance(cm) / rotateCCW(deg) / returnToStart()
 void runProgram() {
   if (!driveToBox(BLOCK_TAG_ID)) return;
   if (!moveToGrabPosition()) return;
-  grabBlock();
-  driveDistance(-20.0f);
-  releaseBlock();
+  flipTest();  // Pick up, put down, step back, flip.
 }
 // ===================================================================
 

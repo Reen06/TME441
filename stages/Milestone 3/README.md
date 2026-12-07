@@ -24,7 +24,8 @@ Milestone 2 dead-reckoning sketch with the claw added.
 | File | What it holds |
 |---|---|
 | `tme441-milestone-3.ino` | Startup, the stop check, and `runProgram()`, the part you edit |
-| `claw.ino` | Claw motors, claw settings, grab / release / sidestep |
+| `claw_settings.h` | **Every claw number**: limits, flip, speeds, grab position, pins |
+| `claw.ino` | Claw motors, pick up / drop / flip / sidestep |
 | `claw_calibration.ino` | The Serial Monitor commands |
 | `navigation.ino` | Finding the tag, driving to it, nudging the box square |
 | `camera.ino` | Reading the HuskyLens |
@@ -56,8 +57,10 @@ Side view, robot front on the left:
 
 Both are measured from **fully down**, because that is the limit that
 matters: hardest grip, and nothing gets broken. There are no sensors on the
-claw. The robot remembers where it last sent each motor, and stores that,
-plus the settings, in the Mega's EEPROM so it survives power-off and uploads.
+claw. The robot remembers where it last sent each motor and stores that in
+the Mega's EEPROM, so it still knows after power-off. Everything else (how
+far "open" and "up" go, directions, flip numbers, speeds) is a number in
+`claw_settings.h`.
 
 ### What the robot does when it runs
 
@@ -69,8 +72,10 @@ plus the settings, in the Mega's EEPROM so it survives power-off and uploads.
 6. Backs off 35 cm, finds the tag again, centres, and drives back to 5.5 cm.
 7. **Sidestep:** back 16 cm, turn 90 degrees right, drive 5.5 cm, turn 90
    degrees left, lower the assembly, drive 16.5 cm in.
-8. **Grab:** closes the arm and lifts the assembly with the box.
-9. Backs up 20 cm, puts the box down, lets go, and stops.
+8. **Pick up:** closes the arm and lifts the assembly with the box.
+9. Puts the box straight back down and lets go.
+10. Backs up (`FLIP_STEP_BACK_CM`) and **flips** the box: arm and assembly
+    move together while the robot backs up a little more.
 
 If any step fails (tag not found, a wheel stalls, no ultrasonic echo) the
 robot stops where it is. It does not retry.
@@ -134,11 +139,10 @@ Send anything now to calibrate the claw instead.
 If you see `HuskyLens Connected!` with no `MILESTONE 3` line above it, the
 board is running the Milestone 2 sketch.
 
-### 5. Calibrate the claw (new board, or the claw was rebuilt)
+### 5. Set up the claw (new board, or the claw was rebuilt)
 
-Our robot is already calibrated and the values are stored on its Mega. Only
-do this for a new Mega, after mechanical changes, or if the remembered
-position is wrong.
+The numbers for our robot are already in `claw_settings.h`. Do this for a
+new Mega, after mechanical changes, or if the remembered position is wrong.
 
 1. Open the Serial Monitor and send any key within 5 seconds.
 2. `release`, then lower the arm fully by hand. Lower the assembly with
@@ -146,11 +150,13 @@ position is wrong.
    force the assembly by hand: the stepper's gearbox can strip.
 3. `lock`. Both motors now read 0.
 4. `nudge 0.05`. The assembly should rise slightly. If it pulls down
-   instead: `flip assy`, put it fully down again, `zero`.
-5. `test arm`. Keep clear the first time. If the arm swings the wrong way:
-   `flip arm`, then `test arm` again.
-6. Set how far each goes up, for example `assy 0.7` and `arm 40`, checking
-   with `test assy` and `test arm`.
+   instead, change `ASSY_INVERTED` in `claw_settings.h`, upload, and redo
+   steps 2 and 3.
+5. `test arm`. Keep clear the first time. If the arm swings the wrong way,
+   change `ARM_INVERTED` in `claw_settings.h`, upload, and redo steps 2 and 3.
+6. Try how far each should go up with `assy 0.7` and `arm 40`, checking
+   with `test assy` and `test arm`. Put the values you like into
+   `ASSY_UP_REVS` and `ARM_OPEN_PERCENT` in `claw_settings.h`.
 7. Put the box in place and run `test grab`.
 
 ## Running the robot
@@ -194,32 +200,66 @@ startup wait, after a stop, or after the program finishes.
 | `up 0.5` or `down 0.5` | Assembly to 0.5 rev above fully down. Either word works. Stops at the up setting. |
 | `rise` | Assembly up, then arm open |
 | `fall` | Assembly down, then arm closed |
-| `nudge 0.05` | Assembly 0.05 rev up from where it is; negative = down. Max 0.25 per command. Stops at 0, but can pass the up setting. |
-| `force -0.05` | Same as `nudge` but ignores both limits. Recovery only. |
-| `release` | Both motors off. The arm can then be moved by hand; the assembly cannot. |
-| `lock` | Both positions become 0 and the servo switches on at 0 % |
+| `sync 0 0.7 3` | Arm to 0 % **and** assembly to 0.7 rev at the same time, both arriving after 3 s. Leave the seconds out for as fast as possible. |
+| `pickup` | Arm open, assembly down, arm closed as hard as it can, assembly up |
+| `drop` | Assembly down (if it is not already), then arm fully open |
 
-### Set up
+### Flip (tip the box over)
+
+The flip is one combined move: the arm and the assembly start together and
+each goes from its start to its end position over its own time. Part-way
+through the arm's move, the robot also backs up a little. **The wheels move.**
 
 | Command | What it does |
 |---|---|
-| `zero` | Both positions become 0. Nothing moves. |
-| `arm 40` | "Open" now means 40 % |
-| `assy 0.7` | "Up" now means 0.7 rev, and that is the highest allowed |
-| `flip arm` | Reverse the arm direction |
-| `flip assy` | Reverse the assembly direction. Re-zero afterwards. |
+| `flip` | Go to the flip start position, then do the flip |
+| `flip start` | Go to the flip start position only (arm first, then assembly) |
+| `flip test` | `pickup`, `drop`, drive back `fstep` cm, then `flip`. **The wheels move.** |
 
-### Test and other
+### Set (lasts until the next restart)
+
+These change a number for quick tries. To keep a value, put it in
+`claw_settings.h` and upload. `pos` prints the current values.
+
+| Command | Number in `claw_settings.h` |
+|---|---|
+| `flip arm start 30` | `FLIP_ARM_START`: arm position when the flip begins [%] |
+| `flip arm end 0` | `FLIP_ARM_END`: arm position when the flip ends [%] |
+| `flip arm time 2` | `FLIP_ARM_TIME`: how long the arm takes [s] |
+| `flip assy start 0` | `FLIP_ASSY_START`: assembly height when the flip begins [rev] |
+| `flip assy end 0.5` | `FLIP_ASSY_END`: assembly height when the flip ends [rev] |
+| `flip assy time 2` | `FLIP_ASSY_TIME`: how long the assembly takes [s] |
+| `flip back at 70` | `FLIP_BACK_AT`: how far through the arm's move the robot starts backing up [%] |
+| `fstep 12` | `FLIP_STEP_BACK_CM`: how far `flip test` backs up between the drop and the flip [cm] |
+| `fturn 5` | `FLIP_STEP_TURN_DEG`: after that step back, turn this much counter-clockwise to undo the drift [deg]; negative = clockwise |
+| `flip back cm 2` | `FLIP_BACK_CM`: how far the robot backs up during the flip [cm]; 0 = stay put |
+| `arm 40` | `ARM_OPEN_PERCENT`: where "open" puts the arm |
+| `assy 0.7` | `ASSY_UP_REVS`: where "up" puts the assembly, and the highest allowed |
+
+A time of 0, or one too short for the motor, runs that motor as fast as it
+safely can. The assembly never goes above `ASSY_UP_REVS`.
+
+### Position
+
+| Command | What it does |
+|---|---|
+| `pos` | Print positions and the current settings |
+| `zero` | Both positions become 0. Nothing moves. |
+| `release` | Both motors off. The arm can then be moved by hand; the assembly cannot. |
+| `lock` | Both positions become 0 and the servo switches on at 0 % |
+| `nudge 0.05` | Assembly 0.05 rev up from where it is; negative = down. Max 0.25 per command. Stops at 0, but can pass the up setting. |
+| `force -0.05` | Same as `nudge` but ignores both limits. Recovery only. |
+
+### Test and run
 
 | Command | What it does |
 |---|---|
 | `test arm` | close, open, wait 2 s, close |
 | `test assy` | down, up, wait 2 s, down |
-| `test grab` | assembly up, arm open, assembly down, wait 5 s, arm closed, assembly up, wait 5 s, assembly down, arm open, assembly up |
-| `pos` or `show` | Print positions and settings |
+| `test grab` | `pickup`, wait 5 s, `drop` |
 | `run` | Leave the menu and start the program. **The wheels move.** |
 | `stop` (or anything) | While the program runs: brake and open this menu |
-| anything else | Prints the command list |
+| anything else | Prints "Not a command." and the command list |
 
 What happens in the awkward cases (locking when the arm is not down, a
 power cut mid-move, going past a limit) is in [CLAW.md](CLAW.md).
@@ -232,9 +272,7 @@ Edit `runProgram()` near the top of `tme441-milestone-3.ino`. It currently is:
 void runProgram() {
   if (!driveToBox(BLOCK_TAG_ID)) return;
   if (!moveToGrabPosition()) return;
-  grabBlock();
-  driveDistance(-20.0f);
-  releaseBlock();
+  flipTest();  // Pick up, put down, step back, flip.
 }
 ```
 
@@ -243,8 +281,12 @@ void runProgram() {
 | `driveToBox(id)` | Find the tag, stop 5.5 cm away, nudge the box square, back off, re-centre, stop 5.5 cm away again. `false` on failure. |
 | `driveToTag(id, stop_cm)` | Find the tag, centre on it, drive straight in and stop `stop_cm` away. Returns 1 on success. |
 | `moveToGrabPosition()` | The sidestep. Ends with the assembly down and the claw over the box. `false` on failure. |
-| `grabBlock()` | Arm open, assembly down, arm closed, assembly up |
-| `releaseBlock()` | Assembly down, arm open, assembly up |
+| `pickUp()` | Arm open, assembly down, arm closed, assembly up |
+| `drop()` | Assembly down, arm open |
+| `syncMove(arm_percent, arm_seconds, assy_revs, assy_seconds)` | Arm and assembly start together and each arrives after its own time. A time too short for a motor is stretched to its fastest safe one. |
+| `flipBlock()` | Go to the flip start position, then `syncMove` to the flip end. Numbers are the `FLIP_...` values in `claw_settings.h`. |
+| `flipStart()` | Go to the flip start position only |
+| `flipTest()` | `pickUp()`, `drop()`, back up `FLIP_STEP_BACK_CM`, `flipBlock()`. `false` if the step back fails. |
 | `clawHome()` | Assembly up, arm open |
 | `armUp()`, `armDown()`, `armTo(percent, speed)` | Move the arm |
 | `assyUp()`, `assyDown()`, `assyTo(revs)` | Move the assembly |
@@ -264,22 +306,30 @@ void runProgram() {
 | `NUDGE_BACK_CM` | `navigation.ino` | 35 | The camera cannot find the tag after backing off |
 | `BUMPER_LEAD_CM` | `navigation.ino` | 0 | Something other than the sensor face touches the box first |
 | `CAMERA_BLIND_MIN_CM`, `CAMERA_BLIND_MAX_CM` | `navigation.ino` | 7.5, 17.5 | The distances at which the camera sees the top tag change |
-| `GRAB_SHIFT_RIGHT_CM` | `claw.ino` | 5.5 | The claw ends up left or right of the box |
-| `GRAB_FORWARD_CM` | `claw.ino` | 0.5 | The claw ends up too near or too far |
-| `GRAB_BACK_CM` | `claw.ino` | 16 | The robot clips the box while turning |
-| `ARM_OPEN_SPEED_PERCENT_S`, `ARM_CLOSE_SPEED_PERCENT_S` | `claw.ino` | 50, 50 | The arm is too slow, or skips gear teeth |
-| `ASSY_MAX_REVS_S` | `claw.ino` | 0.20 | The assembly is too slow, or the stepper stalls |
+| `GRAB_SHIFT_RIGHT_CM` | `claw_settings.h` | 5.5 | The claw ends up left or right of the box |
+| `GRAB_FORWARD_CM` | `claw_settings.h` | 0.5 | The claw ends up too near or too far |
+| `GRAB_BACK_CM` | `claw_settings.h` | 16 | The robot clips the box while turning |
+| `ARM_OPEN_SPEED_PERCENT_S`, `ARM_CLOSE_SPEED_PERCENT_S` | `claw_settings.h` | 50, 50 | The arm is too slow, or skips gear teeth |
+| `ARM_MAX_SPEED_PERCENT_S` | `claw_settings.h` | 150 | The arm's top speed in a `sync` or `flip` move |
+| `ASSY_MAX_REVS_S` | `claw_settings.h` | 0.20 | The assembly is too slow, or the stepper stalls |
+| `ARM_OPEN_PERCENT`, `ASSY_UP_REVS` | `claw_settings.h` | 100, 0.7 | How far "open" and "up" go |
+| `FLIP_ARM_...`, `FLIP_ASSY_...` | `claw_settings.h` | 55, 0, 2 and 0, 0.5, 0.5 | The flip start, end, and time for each motor. The assembly runs flat out: its time is shorter than the stepper can manage. |
+| `FLIP_STEP_BACK_CM`, `FLIP_STEP_TURN_DEG` | `claw_settings.h` | 11, 2 | Where the robot stands for the flip: back-up after the drop, then a small counter-clockwise turn to undo drift |
+| `FLIP_BACK_AT`, `FLIP_BACK_CM` | `claw_settings.h` | 60, 5 | The back-up during the flip: when it starts (% of the arm's move) and how far |
+| `ARM_INVERTED`, `ASSY_INVERTED` | `claw_settings.h` | false, true | A motor moves the wrong way |
 
-The open setting, the up setting, and the direction flips are not in the
-code. They are set with `arm`, `assy`, and `flip`, and live on the Mega.
+Edit a number, save, and upload. Uploading does not lose the claw's
+remembered position.
 
 ## Limitations and open work
 
 ### Not built yet
 
-- **Tipping the box (goal 2).** Rotating the box 90 degrees towards the
-  robot by pushing down and back on its top edge with the arm while the
-  assembly rises. Nothing is written.
+- **Tipping the box (goal 2) works from the grab position.** `flip test`
+  (pick up, put down, step back, flip) has been tuned on the robot and the
+  numbers are in `claw_settings.h`. It has not yet been run as part of the
+  full program after driving to the box, and it flips once, not to a chosen
+  face.
 - **Detecting a failed tip and retrying (goal 3).** Nothing is written.
 - **Drop-off location.** The program just backs up 20 cm and lets go.
 - **Beeper.** Planned: a beep one second before the arm moves, with single,
@@ -330,7 +380,7 @@ code. They are set with `arm`, `assy`, and `flip`, and live on the Mega.
   grip, but it draws a lot of current and can reset the Mega if the servo
   shares the Arduino's 5 V supply.
 - **The stepper is unpowered when stopped** and relies on its gearbox to
-  hold. `ASSY_HOLD_WHEN_STOPPED` in `claw.ino` changes that.
+  hold. `ASSY_HOLD_WHEN_STOPPED` in `claw_settings.h` changes that.
 
 ### Driving and control
 
@@ -349,4 +399,5 @@ code. They are set with `arm`, `assy`, and `flip`, and live on the Mega.
 | `test grab` picks the box up | Lowering the assembly before the final drive-in |
 | Drive to the tag and stop | The 0.5 cm closer grab position |
 | Nudge (works below about 45 degrees) | Backing out of the camera's blind band |
-| Sidestep position, "pretty good" at 5.5 cm | |
+| Sidestep position, "pretty good" at 5.5 cm | The full program ending in a flip |
+| `flip test` from the grab position, with the settings file | |
