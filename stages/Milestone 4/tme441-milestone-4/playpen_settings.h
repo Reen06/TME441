@@ -18,7 +18,7 @@ const float PICKUP_AXLE_INSET_CM = 2.0f;
 const float SENSOR_AHEAD_OF_AXLE_CM = 11.0f;  // Horizontal distance to the ultrasonic sensor face.
 const float BLOCK_HALF_WIDTH_CM = 4.0f;
 const float TAG_EDGE_TOLERANCE_CM = 8.0f;
-const float TAG_SEARCH_RANGE_CM = 40.0f;  // Maximum reliable range to a cube tag.
+const float TAG_SEARCH_RANGE_CM = 70.0f;  // Maximum estimated range accepted for a cube tag.
 
 struct PointCM {
   float x;

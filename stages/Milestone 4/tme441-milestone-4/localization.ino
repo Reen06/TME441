@@ -47,7 +47,7 @@ bool collectCornerSightings(CornerSight *sights) {
       return false;
     }
     odometryDelay(LOCALIZATION_SETTLE_MS);
-    if (!cam.requestBlocksLearned()) {
+    if (!cam.requestBlocks()) {
       Serial.println(F("ERROR: Camera request failed during corner scan."));
       return false;
     }
@@ -61,7 +61,11 @@ bool collectCornerSightings(CornerSight *sights) {
     while (cam.available()) {
       const HUSKYLENSResult tag = cam.read();
       const int index = cornerIndex(tag.ID);
-      if (index < 0 || tag.width <= 0 || tag.height <= 0 ||
+      if (index < 0) {
+        logVisibleTag(tag.ID, -1.0f, tag.ID <= 0 ? F("unlearned tag") : F("waiting for corner tags"));
+        continue;
+      }
+      if (tag.width <= 0 || tag.height <= 0 ||
           tag.xCenter - tag.width / 2 <= 0 || tag.xCenter + tag.width / 2 >= 319) continue;
       const float image_bearing = pixelBearing(tag.xCenter);
       CornerSight &sight = sights[index];

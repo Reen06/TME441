@@ -9,6 +9,42 @@ const float CAMERA_CENTER_X = 160.0f;  // pixels, nominal frame center
 const float CAMERA_FOCAL_X = 250.0f;   // pixels, provisional; measure on your robot
 const float RANGE_SCALE = 3489.0f;     // cm * pixels, instructor's initial fit
 const float RANGE_OFFSET = -3.0f;      // cm, instructor's initial fit
+const unsigned long TAG_REPORT_INTERVAL_MS = 1000UL;
+
+struct TagReport {
+  int id;
+  unsigned long time_ms;
+  const __FlashStringHelper *status;
+};
+
+// Report a visible tag during a stopped scan and throttle repeated sightings.
+// A negative range omits the estimate.
+void logVisibleTag(int id, float range_cm, const __FlashStringHelper *status) {
+  const int report_count = MAX_BLOCKS + 1;  // Cubes and the shared unlearned ID.
+  static TagReport reports[report_count] = {};
+  static int next_slot = 0;
+
+  const unsigned long now = millis();
+  int slot = next_slot;
+  bool known = false;
+  for (int i = 0; i < report_count; ++i) {
+    if (reports[i].status != nullptr && reports[i].id == id) {
+      slot = i;
+      known = true;
+      break;
+    }
+  }
+  if (known && reports[slot].status == status &&
+      now - reports[slot].time_ms < TAG_REPORT_INTERVAL_MS) return;
+
+  reports[slot] = {id, now, status};
+  if (!known) next_slot = (next_slot + 1) % report_count;
+  Serial.print(F("Tag ID ")); Serial.print(id); Serial.print(F(" seen"));
+  if (range_cm > 0.0f) {
+    Serial.print(F(", est ")); Serial.print(range_cm, 1); Serial.print(F(" cm"));
+  }
+  Serial.print(F(" | ")); Serial.println(status);
+}
 
 // Connect the HuskyLens and select Tag Recognition. Return false if startup fails.
 bool initTagCamera() {
@@ -62,6 +98,7 @@ TagPose measureTag(const HUSKYLENSResult &result) {
 // IDs and range estimates pass the initial pickup filters.
 void printTagDiagnostics() {
   if (!initTagCamera()) return;
+  Serial.print(F("Pickup search limit [cm]: ")); Serial.println(TAG_SEARCH_RANGE_CM);
   Serial.print(F("Front ultrasonic clearance [cm]: "));
   const float clearance = ultrasonicRangeCM();
   if (clearance > 0.0f) Serial.println(clearance);
@@ -117,25 +154,47 @@ TagPose rangeAndHeadingToTag(int tag_id) {
 // contains the removed_count completed IDs. Status follows TagPose.
 TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
   updateOdometry();
-  if (!cam.requestBlocksLearned()) return {-1, 0, 0.0f, 0.0f};
+  if (!cam.requestBlocks()) {
+    Serial.println(F("ERROR: HuskyLens block request failed."));
+    return {-1, 0, 0.0f, 0.0f};
+  }
   TagPose best = {0, 0, 0.0f, 0.0f};
   while (cam.available()) {
     const HUSKYLENSResult result = cam.read();
+    if (isCornerTag(result.ID)) continue;
+    if (result.ID <= 0) {
+      logVisibleTag(result.ID, -1.0f, F("unlearned tag"));
+      continue;
+    }
     bool removed = false;
     for (int i = 0; i < removed_count; ++i) {
       if (result.ID == removed_ids[i]) removed = true;
     }
-    if (result.ID <= 0 || removed || result.ID == carried_tag_id || isCornerTag(result.ID)) continue;
+    if (removed || result.ID == carried_tag_id) {
+      logVisibleTag(result.ID, -1.0f, F("handled cube"));
+      continue;
+    }
 
     const TagPose pose = measureTag(result);
-    if (pose.status != 1 || pose.range > TAG_SEARCH_RANGE_CM) continue;
+    if (pose.status != 1) {
+      logVisibleTag(result.ID, -1.0f, F("invalid range estimate"));
+      continue;
+    }
+    if (pose.range > TAG_SEARCH_RANGE_CM) {
+      logVisibleTag(result.ID, pose.range, F("beyond pickup range"));
+      continue;
+    }
 
     const float heading = robot_theta + pose.heading * PI / 180.0f;
     const float x = robot_x + SENSOR_AHEAD_OF_AXLE_CM * cos(robot_theta) +
                     pose.range * cos(heading);
     const float y = robot_y + SENSOR_AHEAD_OF_AXLE_CM * sin(robot_theta) +
                     pose.range * sin(heading);
-    if (!insidePlaypen(x, y, -TAG_EDGE_TOLERANCE_CM)) continue;
+    if (!insidePlaypen(x, y, -TAG_EDGE_TOLERANCE_CM)) {
+      logVisibleTag(result.ID, pose.range, F("estimated outside field"));
+      continue;
+    }
+    logVisibleTag(result.ID, pose.range, F("pickup candidate"));
     if (ORGANIZE_BLOCKS) {
       rememberBlock(result.ID, x + BLOCK_HALF_WIDTH_CM * cos(heading),
                     y + BLOCK_HALF_WIDTH_CM * sin(heading), pose.range);

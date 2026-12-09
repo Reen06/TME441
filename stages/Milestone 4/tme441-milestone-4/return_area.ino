@@ -60,6 +60,15 @@ float pointDistance(PointCM a, PointCM b) {
   return hypot(a.x - b.x, a.y - b.y);
 }
 
+// Return the number of distinct cubes currently stored in the field map.
+int mappedBlockCount() {
+  int count = 0;
+  for (const MappedBlock &block : mapped_blocks) {
+    if (block.id != 0) ++count;
+  }
+  return count;
+}
+
 // Return the learned ID closest to the return lanes, or zero if the map is empty.
 // Clearing these cubes first keeps the approach to the slots open.
 int blockClosestToReturnLanes() {

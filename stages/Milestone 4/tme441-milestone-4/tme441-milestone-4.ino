@@ -49,9 +49,11 @@ TagPose rangeAndHeadingToTag(int tag_id);
 TagPose findPlaypenTag(const int *removed_ids, int removed_count);
 bool initTagCamera();
 void printTagDiagnostics();
-SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &tag, bool survey_only);
+void logVisibleTag(int id, float range_cm, const __FlashStringHelper *status);
+SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &tag,
+                           bool survey_only, PointCM &last_scan);
 SearchResult searchStation(float x, float y, const int *removed_ids, int removed_count,
-                           TagPose &tag, bool survey_only);
+                           TagPose &tag, bool survey_only, PointCM &last_scan);
 DropRoute nearestEdge(float x, float y);
 bool runPlaypen();
 bool driveToBox(int tag_id);
@@ -90,6 +92,7 @@ bool isCornerTag(int tag_id);
 void rememberBlock(int id, float x, float y, float range_cm);
 void forgetBlock(int id);
 int blockClosestToReturnLanes();
+int mappedBlockCount();
 bool deliverToReturnArea(const int *removed_ids, int removed_count);
 bool carryingObstacleDetected();
 

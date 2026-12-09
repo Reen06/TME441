@@ -1,7 +1,7 @@
 /* Milestone 4 search, block removal, and return to the starting corner. */
 
-// The default 25 cm spacing gives cubes close to a station another viewing
-// angle within the camera's 40 cm range, including near the corners.
+// The default 25 cm spacing gives the camera closer views of small tags and
+// alternate angles for cubes close to a station, including near the corners.
 const int SEARCH_GRID_SIZE = 5;
 const int SEARCH_STATIONS = SEARCH_GRID_SIZE * SEARCH_GRID_SIZE;
 const int SCAN_STEP_DEG = 30;
@@ -45,9 +45,11 @@ DropRoute nearestEdge(float x, float y) {
   return route;
 }
 
-// Scan one full turn for a tag outside the removed_ids list. Store the
-// first match in tag and report whether a match or a fault ended the scan.
-SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &tag, bool survey_only) {
+// Scan for tags from the current pose. Record a completed turn in last_scan
+// so a blocked leg does not trigger another full turn from the same spot.
+SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &tag,
+                           bool survey_only, PointCM &last_scan) {
+  if (hypot(robot_x - last_scan.x, robot_y - last_scan.y) <= WAYPOINT_TOL_CM) return SEARCH_CLEAR;
   const float initial_heading = robot_theta;
   for (int angle = 0; angle < 360; angle += SCAN_STEP_DEG) {
     if (!faceHeading(initial_heading + angle * PI / 180.0f)) return SEARCH_FAULT;
@@ -56,6 +58,7 @@ SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &t
     if (tag.status < 0) return SEARCH_FAULT;
     if (tag.status > 0 && !survey_only) return SEARCH_FOUND;
   }
+  last_scan = {robot_x, robot_y};
   return SEARCH_CLEAR;
 }
 
@@ -63,14 +66,14 @@ SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &t
 // Scan from the destination or when an obstacle blocks the route. Return
 // the outcome and write any new detection to tag.
 SearchResult searchStation(float x, float y, const int *removed_ids, int removed_count,
-                           TagPose &tag, bool survey_only) {
+                           TagPose &tag, bool survey_only, PointCM &last_scan) {
   for (int step = 0; step < MAX_STATION_STEPS; ++step) {
     updateOdometry();
     if (insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM)) search_boundary_active = true;
     const float dx = x - robot_x;
     const float dy = y - robot_y;
     if (hypot(dx, dy) <= WAYPOINT_TOL_CM) {
-      return scanForBlocks(removed_ids, removed_count, tag, survey_only);
+      return scanForBlocks(removed_ids, removed_count, tag, survey_only, last_scan);
     }
 
     if (!faceHeading(atan2(dy, dx))) return SEARCH_FAULT;
@@ -87,9 +90,12 @@ SearchResult searchStation(float x, float y, const int *removed_ids, int removed
       travel = min(travel, room - WAYPOINT_TOL_CM);
     }
     if (travel < 1.0f) {
+      if (clearance > 0.0f && clearance < SEARCH_CLEARANCE_CM + 1.0f) {
+        Serial.print(F("Search leg blocked. Sonar clearance [cm]: ")); Serial.println(clearance);
+      }
       // At the corner, keep the initial turn pointed into the playpen.
       if (!search_boundary_active) return SEARCH_BLOCKED;
-      const SearchResult scan = scanForBlocks(removed_ids, removed_count, tag, survey_only);
+      const SearchResult scan = scanForBlocks(removed_ids, removed_count, tag, survey_only, last_scan);
       return scan == SEARCH_CLEAR ? SEARCH_BLOCKED : scan;
     }
     if (!moveWheels(travel, travel, SEARCH_SPEED_CM_S)) return SEARCH_FAULT;
@@ -106,18 +112,28 @@ PointCM stationPoint(int station) {
   return {SEARCH_WAYPOINT_INSET_CM + col * spacing, SEARCH_WAYPOINT_INSET_CM + row * spacing};
 }
 
-// Map visible cubes before the first organized delivery. Keep the detections
-// from blocked stations and return false only on a camera or motion fault.
-bool surveyPlaypen() {
+// Map cubes before organized delivery. Record completed stations in visited
+// and remaining so a survey with zero detections is not repeated from scratch.
+bool surveyPlaypen(bool *visited, int &remaining) {
   Serial.println(F("Mapping cubes for return-area delivery."));
-  for (int station = 0; station < SEARCH_STATIONS; ++station) {
+  PointCM last_scan = {-PLAYPEN_SIZE_CM, -PLAYPEN_SIZE_CM};
+  for (int station = 0; station < SEARCH_STATIONS && mappedBlockCount() < MAX_BLOCKS; ++station) {
     const PointCM point = stationPoint(station);
+    Serial.print(F("Survey waypoint ")); Serial.print(station + 1);
+    Serial.print(F(" of ")); Serial.println(SEARCH_STATIONS);
     TagPose tag = {};
-    const SearchResult result = searchStation(point.x, point.y, nullptr, 0, tag, true);
+    const SearchResult result = searchStation(point.x, point.y, nullptr, 0, tag, true, last_scan);
     search_boundary_active = false;
     if (result == SEARCH_FAULT) return false;
-    if (result == SEARCH_BLOCKED && !insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM)) break;
+    if (result == SEARCH_CLEAR) {
+      visited[station] = true;
+      --remaining;
+    } else if (result == SEARCH_BLOCKED) {
+      Serial.println(F("Survey route blocked."));
+      if (!insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM)) break;
+    }
   }
+  Serial.print(F("Survey complete. Cubes mapped: ")); Serial.println(mappedBlockCount());
   return true;
 }
 
@@ -168,17 +184,27 @@ bool removeBlock(const TagPose &tag, const int *removed_ids, int removed_count) 
 // to the origin once four blocks are removed or the whole grid is clear.
 // Returns true if two to four blocks were removed and the home move succeeds.
 bool runPlaypen() {
-  if (ORGANIZE_BLOCKS && !surveyPlaypen()) {
-    Serial.println(F("ERROR: Initial cube survey failed."));
-    return false;
-  }
-  if (ORGANIZE_BLOCKS) preferred_tag_id = blockClosestToReturnLanes();
   int removed_ids[MAX_BLOCKS] = {};
   bool visited[SEARCH_STATIONS] = {};
   int removed_count = 0;
   int remaining = SEARCH_STATIONS;
   int blocked_in_a_row = 0;
   int station = 0;
+  PointCM last_scan = {-PLAYPEN_SIZE_CM, -PLAYPEN_SIZE_CM};
+
+  if (ORGANIZE_BLOCKS) {
+    if (!surveyPlaypen(visited, remaining)) {
+      Serial.println(F("ERROR: Initial cube survey failed."));
+      return false;
+    }
+    preferred_tag_id = blockClosestToReturnLanes();
+    if (preferred_tag_id != 0) {
+      Serial.print(F("Preferred pickup tag: ")); Serial.println(preferred_tag_id);
+      // The survey was passive. Revisit waypoints to reacquire the selected cube.
+      for (int i = 0; i < SEARCH_STATIONS; ++i) visited[i] = false;
+      remaining = SEARCH_STATIONS;
+    }
+  }
 
   while (remaining > 0 && removed_count < MAX_BLOCKS) {
     if (!visited[station]) {
@@ -186,7 +212,8 @@ bool runPlaypen() {
       Serial.print(F("Search waypoint: ")); Serial.println(station + 1);
 
       TagPose tag = {};
-      const SearchResult result = searchStation(point.x, point.y, removed_ids, removed_count, tag, false);
+      const SearchResult result = searchStation(point.x, point.y, removed_ids, removed_count,
+                                                tag, false, last_scan);
       search_boundary_active = false;
       if (result == SEARCH_FAULT) {
         Serial.println(F("ERROR: Search movement or camera request failed."));
@@ -203,6 +230,7 @@ bool runPlaypen() {
         for (int i = 0; i < SEARCH_STATIONS; ++i) visited[i] = false;
         remaining = SEARCH_STATIONS;
         blocked_in_a_row = 0;
+        last_scan = {-PLAYPEN_SIZE_CM, -PLAYPEN_SIZE_CM};
         continue;
       }
       if (result == SEARCH_CLEAR) {
@@ -221,6 +249,7 @@ bool runPlaypen() {
         for (int i = 0; i < SEARCH_STATIONS; ++i) visited[i] = false;
         remaining = SEARCH_STATIONS;
         blocked_in_a_row = 0;
+        last_scan = {-PLAYPEN_SIZE_CM, -PLAYPEN_SIZE_CM};
       } else if (remaining > 0 && blocked_in_a_row >= remaining) {
         Serial.println(F("ERROR: Remaining search waypoints are blocked."));
         return false;
