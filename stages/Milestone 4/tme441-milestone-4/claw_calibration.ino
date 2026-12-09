@@ -49,6 +49,7 @@ void printClawHelp() {
   Serial.println(F("  test arm         close -> open -> wait 2 s -> close"));
   Serial.println(F("  test assy        down -> up -> wait 2 s -> down"));
   Serial.println(F("  test grab        pickup, hold 5 s, drop"));
+  Serial.println(F("  tags             show camera IDs, estimated range, and sonar"));
   Serial.println(F("  run              start the program (WHEELS MOVE)"));
 }
 
@@ -116,9 +117,12 @@ void clawCalibration() {
     line.toLowerCase();
     if (line.length() == 0) continue;
     Serial.print(F("> ")); Serial.println(line);
-    const float value = commandNumber(line, 1);
-
     if (line == "run") return;
+    if (line == "tags") {
+      printTagDiagnostics();
+      continue;
+    }
+    const float value = commandNumber(line, 1);
 
     // --- Flip ---
     if (line == "flip") {

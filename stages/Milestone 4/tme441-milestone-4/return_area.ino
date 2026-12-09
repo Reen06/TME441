@@ -42,6 +42,7 @@ void rememberBlock(int id, float x, float y, float range_cm) {
   for (MappedBlock &block : mapped_blocks) {
     if (block.id == 0) {
       block = {id, {x, y}, range_cm};
+      Serial.print(F("Mapped cube ID: ")); Serial.println(id);
       return;
     }
   }

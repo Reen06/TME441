@@ -47,6 +47,8 @@ struct DropRoute {
 TagPose measureTag(const HUSKYLENSResult &result);
 TagPose rangeAndHeadingToTag(int tag_id);
 TagPose findPlaypenTag(const int *removed_ids, int removed_count);
+bool initTagCamera();
+void printTagDiagnostics();
 SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &tag, bool survey_only);
 SearchResult searchStation(float x, float y, const int *removed_ids, int removed_count,
                            TagPose &tag, bool survey_only);
@@ -145,26 +147,10 @@ int main() {
     delay(10);
   }
 
-  // Configure HuskyLens camera
-  unsigned long start_time = millis();
-  while (!cam.begin(Serial3)) {
-    Serial.println(F("Begin failed! Check HuskyLens Serial 9600 and wiring."));
-    if (millis() - start_time >= 10000UL) {
-      stopDriving();
-      while (true) { delay(100); }
-    }
-    delay(100);
-  }
-
-  Serial.println(F("HuskyLens Connected!"));
-
-  // Set the HuskyLens to tag recognition mode
-  if (!cam.writeAlgorithm(ALGORITHM_TAG_RECOGNITION)) {
-    Serial.println(F("Cannot set tag recognition mode."));
+  if (!initTagCamera()) {
     stopDriving();
     while (true) { delay(100); }
   }
-  delay(1000);
 
   // Calibration: record xCenter and height at known distances and angles.
   while (CALIBRATION_MODE) {

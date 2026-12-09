@@ -1,8 +1,8 @@
 #pragma once
 
-// Enable either or both extra-credit options before uploading.
-const bool ORGANIZE_BLOCKS = false;
-const bool LOCALIZE_AT_START = false;
+// Use corner tags for a random start and deliver cubes to the return area.
+const bool ORGANIZE_BLOCKS = true;
+const bool LOCALIZE_AT_START = true;
 
 // Floor coordinates are in cm. Home is (0, 0) facing +X in every mode.
 const float PLAYPEN_SIZE_CM = 150.0f;
@@ -15,10 +15,10 @@ const float SEARCH_FOOTPRINT_CM = 20.0f;
 const float SEARCH_WAYPOINT_INSET_CM = 25.0f;
 const float PICKUP_AXLE_INSET_CM = 2.0f;
 
-const float SENSOR_AHEAD_OF_AXLE_CM = 10.0f;  // Horizontal distance to the ultrasonic sensor face.
+const float SENSOR_AHEAD_OF_AXLE_CM = 11.0f;  // Horizontal distance to the ultrasonic sensor face.
 const float BLOCK_HALF_WIDTH_CM = 4.0f;
 const float TAG_EDGE_TOLERANCE_CM = 8.0f;
-const float TAG_SEARCH_RANGE_CM = 50.0f;
+const float TAG_SEARCH_RANGE_CM = 40.0f;  // Maximum reliable range to a cube tag.
 
 struct PointCM {
   float x;
@@ -30,13 +30,15 @@ struct PointCM {
 const int CORNER_TAG_COUNT = 3;
 const int CORNER_TAG_IDS[CORNER_TAG_COUNT] = {1, 2, 3};
 const PointCM CORNER_TAGS[CORNER_TAG_COUNT] = {
-  {PLAYPEN_SIZE_CM, 0.0f}, {PLAYPEN_SIZE_CM, PLAYPEN_SIZE_CM}, {0.0f, PLAYPEN_SIZE_CM}
+  {0.0f, PLAYPEN_SIZE_CM},                 // Tag 1, top left.
+  {PLAYPEN_SIZE_CM, PLAYPEN_SIZE_CM},      // Tag 2, top right.
+  {PLAYPEN_SIZE_CM, 0.0f}                 // Tag 3, bottom right.
 };
 const float CAMERA_FORWARD_OF_AXLE_CM = 11.0f;
 const float CAMERA_LEFT_OF_AXLE_CM = 0.0f;
 const float CAMERA_YAW_DEG = 0.0f;  // Positive when the camera points left.
 
-// Four slot centres in the designated 50 x 25 cm return area.
+// Four slot centres outside the bottom edge between home and Tag 3.
 const float RETURN_X_MIN_CM = 50.0f;
 const float RETURN_X_MAX_CM = 100.0f;
 const float RETURN_Y_MIN_CM = -25.0f;

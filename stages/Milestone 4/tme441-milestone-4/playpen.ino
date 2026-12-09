@@ -1,6 +1,8 @@
 /* Milestone 4 search, block removal, and return to the starting corner. */
 
-const int SEARCH_GRID_SIZE = 3;
+// The default 25 cm spacing gives cubes close to a station another viewing
+// angle within the camera's 40 cm range, including near the corners.
+const int SEARCH_GRID_SIZE = 5;
 const int SEARCH_STATIONS = SEARCH_GRID_SIZE * SEARCH_GRID_SIZE;
 const int SCAN_STEP_DEG = 30;
 const float WAYPOINT_TOL_CM = 2.0f;

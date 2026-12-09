@@ -10,6 +10,27 @@ const float CAMERA_FOCAL_X = 250.0f;   // pixels, provisional; measure on your r
 const float RANGE_SCALE = 3489.0f;     // cm * pixels, instructor's initial fit
 const float RANGE_OFFSET = -3.0f;      // cm, instructor's initial fit
 
+// Connect the HuskyLens and select Tag Recognition. Return false if startup fails.
+bool initTagCamera() {
+  static bool ready = false;
+  if (ready) return true;
+
+  const unsigned long start_time = millis();
+  while (!cam.begin(Serial3)) {
+    Serial.println(F("Begin failed! Check HuskyLens Serial 9600 and wiring."));
+    if (millis() - start_time >= 10000UL) return false;
+    delay(100);
+  }
+  Serial.println(F("HuskyLens Connected!"));
+  if (!cam.writeAlgorithm(ALGORITHM_TAG_RECOGNITION)) {
+    Serial.println(F("Cannot set tag recognition mode."));
+    return false;
+  }
+  delay(1000);
+  ready = true;
+  return true;
+}
+
 // Return the horizontal bearing in radians for an image column in pixels.
 float pixelBearing(float x_px) {
   return atan((CAMERA_CENTER_X - x_px) / CAMERA_FOCAL_X);
@@ -35,6 +56,35 @@ TagPose measureTag(const HUSKYLENSResult &result) {
 
   const float heading_rad = pixelBearing(result.xCenter);
   return {1, result.ID, forward_range / cos(heading_rad), heading_rad * 180.0f / PI};
+}
+
+// Print one stationary camera frame, including unlearned tags, and show which
+// IDs and range estimates pass the initial pickup filters.
+void printTagDiagnostics() {
+  if (!initTagCamera()) return;
+  Serial.print(F("Front ultrasonic clearance [cm]: "));
+  const float clearance = ultrasonicRangeCM();
+  if (clearance > 0.0f) Serial.println(clearance);
+  else Serial.println(F("no echo"));
+
+  if (!cam.requestBlocks()) {
+    Serial.println(F("ERROR: Arduino did not receive a HuskyLens frame."));
+    return;
+  }
+  if (!cam.available()) Serial.println(F("Arduino received a frame with no tags."));
+  while (cam.available()) {
+    const HUSKYLENSResult result = cam.read();
+    printTag(result);
+    const TagPose pose = measureTag(result);
+    if (pose.status == 1) {
+      Serial.print(F("Camera range estimate [cm]: ")); Serial.println(pose.range);
+    }
+    if (result.ID <= 0) Serial.println(F("Unlearned tag. Teach it in Learn Multiple mode."));
+    else if (isCornerTag(result.ID)) Serial.println(F("Reserved corner ID."));
+    else if (pose.status != 1) Serial.println(F("Invalid tag size or range."));
+    else if (pose.range > TAG_SEARCH_RANGE_CM) Serial.println(F("Camera estimate exceeds pickup range."));
+    else Serial.println(F("Pickup ID and range accepted."));
+  }
 }
 
 // Read the closest tag face with the specified learned ID. Status 0 means it
@@ -75,8 +125,7 @@ TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
     for (int i = 0; i < removed_count; ++i) {
       if (result.ID == removed_ids[i]) removed = true;
     }
-    if (result.ID <= 0 || removed || result.ID == carried_tag_id ||
-        (LOCALIZE_AT_START && isCornerTag(result.ID))) continue;
+    if (result.ID <= 0 || removed || result.ID == carried_tag_id || isCornerTag(result.ID)) continue;
 
     const TagPose pose = measureTag(result);
     if (pose.status != 1 || pose.range > TAG_SEARCH_RANGE_CM) continue;

@@ -42,9 +42,15 @@ bool collectCornerSightings(CornerSight *sights) {
   const float heading_start = robot_theta;
   for (int view = 0; view < 2 * LOCALIZATION_VIEWS; ++view) {
     const float heading = heading_start + view * LOCALIZATION_SCAN_STEP_DEG * PI / 180.0f;
-    if (!faceHeading(heading)) return false;
+    if (!faceHeading(heading)) {
+      Serial.println(F("ERROR: Corner scan turn failed."));
+      return false;
+    }
     odometryDelay(LOCALIZATION_SETTLE_MS);
-    if (!cam.requestBlocksLearned()) return false;
+    if (!cam.requestBlocksLearned()) {
+      Serial.println(F("ERROR: Camera request failed during corner scan."));
+      return false;
+    }
 
     const float c = cos(robot_theta);
     const float s = sin(robot_theta);
@@ -140,6 +146,12 @@ bool localizeFromCorners() {
   CornerSight sights[CORNER_TAG_COUNT] = {};
   if (!collectCornerSightings(sights)) {
     Serial.println(F("ERROR: Could not scan all three corner tags."));
+    for (int i = 0; i < CORNER_TAG_COUNT; ++i) {
+      if (!sights[i].seen) {
+        Serial.print(F("Missing learned corner ID: "));
+        Serial.println(CORNER_TAG_IDS[i]);
+      }
+    }
     return false;
   }
 
