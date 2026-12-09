@@ -1,0 +1,73 @@
+# TME 441 Milestone 4 — Cleaning up the playpen
+
+An Arduino Mega 2560 searches a 150 × 150 cm square for two to four April-tagged cubes. It picks up a cube, carries it to the nearest edge, sets it outside, and flips it. After clearing the playpen, it returns to the starting corner and heading.
+
+## Set up and run
+
+1. Open `tme441-milestone-4.ino` in the Arduino IDE. The sketch folder must be named `tme441-milestone-4`. Select **Arduino Mega or Mega 2560** and the port for your board. Install Encoder by Paul Stoffregen, Servo, and the DFRobot HUSKYLENS Arduino library. EEPROM is provided by the AVR board package.
+2. In the HuskyLens Tag Recognition settings, enable **Learn Multiple** and learn each cube's tag. Use the same AprilTag on all six faces of one cube and a different tag on each cube. Check that each cube reports a distinct learned camera ID from several sides. [DFRobot Tag Recognition guide](https://wiki.dfrobot.com/sen0305/docs/22646)
+3. Mark a 150 × 150 cm square with tape. Start with the midpoint between the drive wheels at `(0, 0)`, facing along the `+X` edge, with the interior to the robot's left. Keep the floor immediately outside the tape clear for the delivered cubes.
+4. Upload the sketch. The robot starts automatically after a five-second wait. Open the Serial Monitor at 9600 baud and send any text during that wait to enter claw calibration. Use `pos` to inspect the current positions, `test grab` to check pickup, and `flip test` to check the flip from the grab position. `run` starts the mission. During a run, any incoming text brakes the wheels and opens calibration. Put the robot back at the starting pose before restarting.
+
+### Mega wiring
+
+| Part | Pins |
+| --- | --- |
+| Right drive motor | Direction 12 and 11, PWM 10 |
+| Left drive motor | Direction 7 and 8, PWM 9 |
+| Right encoder | 21 and 20 |
+| Left encoder | 18 and 19 |
+| Ultrasonic sensor | Trigger 22, echo 23 |
+| HuskyLens | Serial3, TX3/RX3 on 14/15, 9600 baud |
+| Arm servo | 6 |
+| Stepper driver IN1–IN4 | 24–27 |
+
+## How the cleanup works
+
+1. The robot enters on a diagonal and searches a three-by-three grid in a serpentine order. It checks for tags between short driving legs and takes camera readings every 30° at each waypoint. Encoder odometry keeps the search inside the tape using an inset for the chassis and claw. The initial entry and final return use the starting corner itself.
+2. The camera selects the nearest eligible tag in view. The robot centres on the selected ID, switches to ultrasonic ranging for the final approach, and squares the cube with a short nudge when there is room. It sidesteps to line up the claw, then grabs and lifts the cube.
+3. The robot compares the four perpendicular distances from its axle to the tape and carries the cube straight to the closest edge. With the axle at the tape, the forward-mounted claw lowers the cube outside it. The robot backs up and runs the two-motor flip sequence, then returns to the search area.
+4. The robot records each completed tag ID so it can ignore cubes it has already moved. It checks the full grid again after a removal. It returns home after a clear pass or four removals. The return targets `(0, 0)` and the original heading, with encoder tolerances of 3 cm and 3°. A clear pass with fewer than two removals is reported as incomplete.
+
+## Extra credit
+
+Enable either or both options in `playpen_settings.h` and upload. Both default to `false` so the standard challenge can run with its original field setup.
+
+### Organized return area
+
+Set `ORGANIZE_BLOCKS` to `true`. Tape a 50 × 25 cm return area outside the `y = 0` edge, from `x = 50` to `x = 100` and from `y = -25` to `y = 0`.
+
+The robot surveys and maps the cubes before its first pickup. It starts with the cube closest to the approach lanes so it can open the route to the return area. While carrying, it checks the swept footprint against the mapped cubes and uses a grid to route around them. An unexpected in-field sonar echo beyond the held cube can stop the drive and trigger replanning. The robot tries unused slots in order, sets the cube down facing out of the field, and runs the flip. The four target centres are `(57, -12.5)`, `(69, -12.5)`, `(81, -12.5)`, and `(93, -12.5)` cm.
+
+Measure the claw's loaded reach and the distance a cube moves outward during a flip. Update `CARRY_BLOCK_FORWARD_CM` and `RETURN_FLIP_FORWARD_CM` to centre the flipped cubes in their slots. Check `CARRY_SWEEP_RADIUS_CM` against the loaded turning footprint. Verify `CARRY_SELF_ECHO_CM` with a cube in the claw. A cube in the sonar beam can hide an obstacle behind it, so the pre-pickup map and camera updates matter during the carry.
+
+### On-line localization
+
+Set `LOCALIZE_AT_START` to `true`. Put the centres of the three printed corner tags at these field coordinates and aim the signs inward. Mount them high enough for the camera to see past the cubes during a turn. Learn them as distinct IDs, then learn the cube tags with different IDs. Change `CORNER_TAG_IDS` if the camera assigns different numbers.
+
+| Default learned ID | Corner centre in cm |
+| --- | --- |
+| `1` | `(150, 0)` |
+| `2` | `(150, 150)` |
+| `3` | `(0, 150)` |
+
+Start anywhere in the field with room to turn in place. The robot rotates to measure the three bearings, estimates its axle position and heading, and uses that field pose to initialize the cleanup. It stops if it cannot see all three tags or the bearing fit exceeds the configured error limit. The finish remains `(0, 0)` facing `+X` regardless of the launch pose. Measure the camera offsets from the drive axle and check several known poses before a combined run.
+
+## Code layout
+
+| File | Role |
+| --- | --- |
+| `tme441-milestone-4.ino` | Startup, calibration entry, Serial stop, and mission status |
+| `playpen.ino`, `playpen_settings.h` | Coverage, boundary checks, nearest-edge delivery, and field dimensions |
+| `return_area.ino` | Cube map, collision checks, carrying routes, and return slots |
+| `localization.ino` | Corner tag scan and field pose estimation |
+| `camera.ino`, `navigation.ino`, `sensors.ino` | AprilTag selection, alignment and approach, and ultrasonic measurements |
+| `driving.ino`, `motor_control.h`, `odometry.ino` | Wheel control, encoder motion, pose estimation, and return home |
+| `claw.ino`, `claw_settings.h`, `claw_calibration.ino` | Pickup, release, flip, and calibration commands |
+
+## Verify on the floor
+
+- Measure the radius from the axle midpoint to the farthest point of the robot with the claw homed. Check `SEARCH_FOOTPRINT_CM` and the extra waypoint clearance in `playpen_settings.h`. Verify the block size and the 10 cm horizontal distance from the drive axle to the ultrasonic sensor face. Camera range and heading coefficients are in `camera.ino`. Set `CALIBRATION_MODE` to `true` to log camera and sonar readings with the drive motors stopped.
+- Try layouts with two, three, and four cubes, including a cube by an edge, a cube by a corner, and a rotated cube. Mark each original top face so you can confirm it ends facing down. Check that every cube is fully outside the tape, the robot remains inside during its sweep, and its final pose matches the starting mark.
+- The software can check wheel motion during a flip. Successful gripping and physical cube orientation require visual verification. Wheel slip affects the estimated boundaries and home pose. A tilted or occluded tag can be missed, and a cube at about 45° can catch on the existing narrow bumper during the nudge.
+- For the extra-credit run, measure the reported pose at several launch headings and positions. Place a cube between a pickup site and the return area so the loaded robot has to go around it. Check all four slots in one run, including that the flips leave every cube fully inside the taped return area.

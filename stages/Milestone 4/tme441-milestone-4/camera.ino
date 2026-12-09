@@ -10,65 +10,90 @@ const float CAMERA_FOCAL_X = 250.0f;   // pixels, provisional; measure on your r
 const float RANGE_SCALE = 3489.0f;     // cm * pixels, instructor's initial fit
 const float RANGE_OFFSET = -3.0f;      // cm, instructor's initial fit
 
-// Print a HuskyLens result
-void printResult(HUSKYLENSResult result) {
-  if (result.command == COMMAND_RETURN_BLOCK) {
-    Serial.println(String() + F("Block:xCenter=") + result.xCenter + F(",yCenter=") + result.yCenter + F(",width=") + result.width + F(",height=") + result.height + F(",ID=") + result.ID);
-  } else if (result.command == COMMAND_RETURN_ARROW) {
-    Serial.println(String() + F("Arrow:xOrigin=") + result.xOrigin + F(",yOrigin=") + result.yOrigin + F(",xTarget=") + result.xTarget + F(",yTarget=") + result.yTarget + F(",ID=") + result.ID);
-  } else {
-    Serial.println(F("Object unknown!"));
-  }
+// Return the horizontal bearing in radians for an image column in pixels.
+float pixelBearing(float x_px) {
+  return atan((CAMERA_CENTER_X - x_px) / CAMERA_FOCAL_X);
 }
 
-/* Estimate range and heading to a tag from the same camera result.
-*
-*  @param tag_id ID of the desired tag
-*  @return TagPose: status 1 = found, 0 = not found, -1 = error
-*/
+// Print the camera result's bounding box and learned ID for calibration.
+void printTag(const HUSKYLENSResult &result) {
+  Serial.print(F("xCenter=")); Serial.print(result.xCenter);
+  Serial.print(F(", yCenter=")); Serial.print(result.yCenter);
+  Serial.print(F(", width=")); Serial.print(result.width);
+  Serial.print(F(", height=")); Serial.print(result.height);
+  Serial.print(F(", ID=")); Serial.println(result.ID);
+}
+
+// Convert one camera bounding box to a slant range [cm] and heading [deg].
+// Returns status -1 if the dimensions or calibration yield an invalid range.
+TagPose measureTag(const HUSKYLENSResult &result) {
+  if (result.height <= 0 || CAMERA_FOCAL_X <= 0.0f || RANGE_SCALE <= 0.0f) {
+    return {-1, result.ID, 0.0f, 0.0f};
+  }
+  const float forward_range = RANGE_SCALE / result.height + RANGE_OFFSET;
+  if (forward_range <= 0.0f) return {-1, result.ID, 0.0f, 0.0f};
+
+  const float heading_rad = pixelBearing(result.xCenter);
+  return {1, result.ID, forward_range / cos(heading_rad), heading_rad * 180.0f / PI};
+}
+
+// Read the closest tag face with the specified learned ID. Status 0 means it
+// is absent and status -1 indicates a failed camera request or measurement.
 TagPose rangeAndHeadingToTag(int tag_id) {
-  TagPose pose = {0, 0.0f, 0.0f};
-
-  if (!cam.request()) {
-    pose.status = -1;  // Communication error
-    return pose;
-  }
-
+  checkStop();
+  if (!cam.requestBlocks(tag_id)) return {-1, tag_id, 0.0f, 0.0f};
+  TagPose best = {0, tag_id, 0.0f, 0.0f};
+  HUSKYLENSResult best_result;
   while (cam.available()) {
-    HUSKYLENSResult result = cam.read();
-    if (result.command != COMMAND_RETURN_BLOCK || result.ID != tag_id) {
-      continue;
+    const HUSKYLENSResult result = cam.read();
+    if (result.ID != tag_id) continue;
+    const TagPose pose = measureTag(result);
+    if (pose.status < 0) {
+      if (best.status == 0) best = pose;
+    } else if (best.status <= 0 || pose.range < best.range) {
+      best = pose;
+      best_result = result;
     }
-
-    if (result.height <= 0 || CAMERA_FOCAL_X <= 0.0f || RANGE_SCALE <= 0.0f) {
-      pose.status = -1;
-      return pose;
-    }
-
-    // Positive heading turns left (CCW); negative turns right (CW).
-    float heading_rad = atan((CAMERA_CENTER_X - result.xCenter) / CAMERA_FOCAL_X);
-    pose.heading = heading_rad * 180.0f / PI;
-
-    // Height-based fit gives approximate forward distance.
-    // Calibrate the fit using the front of the ultrasonic sensor as reference.
-    float forward_range = RANGE_SCALE / result.height + RANGE_OFFSET;
-    if (forward_range <= 0.0f) {
-      pose.status = -1;
-      return pose;
-    }
-
-    // Off-axis slant range estimate; assumes aligned camera/sensor axes.
-    // Their actual origins differ, so remeasure after turning before driving.
-    pose.range = forward_range / cos(heading_rad);
-    pose.status = 1;
-
-    if (CALIBRATION_MODE) {
-      printResult(result);
-      Serial.print(F("range_cm=")); Serial.print(pose.range);
-      Serial.print(F(", heading_deg=")); Serial.println(pose.heading);
-    }
-    return pose;
   }
+  if (CALIBRATION_MODE && best.status == 1) {
+    printTag(best_result);
+    Serial.print(F("range_cm=")); Serial.print(best.range);
+    Serial.print(F(", heading_deg=")); Serial.println(best.heading);
+  }
+  return best;
+}
 
-  return pose;  // Target tag not found
+// Read the closest learned tag estimated to be in the arena. removed_ids
+// contains the removed_count completed IDs. Status follows TagPose.
+TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
+  updateOdometry();
+  if (!cam.requestBlocksLearned()) return {-1, 0, 0.0f, 0.0f};
+  TagPose best = {0, 0, 0.0f, 0.0f};
+  while (cam.available()) {
+    const HUSKYLENSResult result = cam.read();
+    bool removed = false;
+    for (int i = 0; i < removed_count; ++i) {
+      if (result.ID == removed_ids[i]) removed = true;
+    }
+    if (result.ID <= 0 || removed || result.ID == carried_tag_id ||
+        (LOCALIZE_AT_START && isCornerTag(result.ID))) continue;
+
+    const TagPose pose = measureTag(result);
+    if (pose.status != 1 || pose.range > TAG_SEARCH_RANGE_CM) continue;
+
+    const float heading = robot_theta + pose.heading * PI / 180.0f;
+    const float x = robot_x + SENSOR_AHEAD_OF_AXLE_CM * cos(robot_theta) +
+                    pose.range * cos(heading);
+    const float y = robot_y + SENSOR_AHEAD_OF_AXLE_CM * sin(robot_theta) +
+                    pose.range * sin(heading);
+    if (!insidePlaypen(x, y, -TAG_EDGE_TOLERANCE_CM)) continue;
+    if (ORGANIZE_BLOCKS) {
+      rememberBlock(result.ID, x + BLOCK_HALF_WIDTH_CM * cos(heading),
+                    y + BLOCK_HALF_WIDTH_CM * sin(heading), pose.range);
+    }
+    if (best.status == 0 || pose.range < best.range) best = pose;
+  }
+  // Approach the preferred cube only when it is the closest one in view.
+  if (preferred_tag_id != 0 && best.id != preferred_tag_id) return {0, 0, 0.0f, 0.0f};
+  return best;
 }

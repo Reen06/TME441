@@ -1,9 +1,7 @@
 /* TME 441
-*  Milestone 3
+*  Milestone 4
 *
-*  Find a block by its April tags, pick it up with the claw, and move it.
-*
-*  Builds on the Milestone 2 dead-reckoning sketch; claw.ino adds the gripper.
+*  Find the April-tagged blocks, carry them outside the playpen, and flip them.
 *
 *  Starter author: Matthew Ford
 */
@@ -13,6 +11,7 @@
 #include "motor_control.h"
 #include "claw_settings.h"
 #include "HUSKYLENS.h"
+#include "playpen_settings.h"
 
 HUSKYLENS cam;
 
@@ -31,13 +30,28 @@ const unsigned long START_DELAY_MS = 5000UL;
 */
 struct TagPose {
   int status;     // 1 = found, 0 = not found, -1 = camera/measurement error
+  int id;         // HuskyLens learned ID
   float range;    // [cm] Estimated range referenced to front sensor
   float heading;  // [deg] Heading relative to camera (+ = CCW)
 };
 
+enum SearchResult { SEARCH_CLEAR, SEARCH_FOUND, SEARCH_BLOCKED, SEARCH_FAULT };
+
+// The closest edge, expressed as its outward heading [rad] and distance [cm].
+struct DropRoute {
+  float heading;
+  float distance;
+};
+
 // Explicit declarations avoid Arduino's automatic struct-prototype issue.
+TagPose measureTag(const HUSKYLENSResult &result);
 TagPose rangeAndHeadingToTag(int tag_id);
-int driveToTag(int tag_id, float stop_cm);
+TagPose findPlaypenTag(const int *removed_ids, int removed_count);
+SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &tag, bool survey_only);
+SearchResult searchStation(float x, float y, const int *removed_ids, int removed_count,
+                           TagPose &tag, bool survey_only);
+DropRoute nearestEdge(float x, float y);
+bool runPlaypen();
 bool driveToBox(int tag_id);
 void stopDriving();
 bool driveDistance(float distance_cm);
@@ -45,10 +59,16 @@ bool rotateCCW(float angle_degrees);
 void initRangeSensor();
 float ultrasonicRangeCM();
 void initOdometry();
+void setOdometry(float x, float y, float heading_rad);
 void updateOdometry();
 void printOdometry();
 void odometryDelay(unsigned long duration_ms);
 bool returnToStart();
+bool faceHeading(float desired_rad);
+bool faceHeadingWithin(float desired_rad, float tolerance_deg);
+float wrapRadians(float a);
+bool insidePlaypen(float x, float y, float inset_cm);
+float distanceToEdge(float x, float y, float heading_rad, float inset_cm);
 bool moveWheels(float distance_l_cm, float distance_r_cm, float max_speed_cm_s);
 void initClaw();
 void clawCalibration();
@@ -56,11 +76,28 @@ void clawHome();
 bool moveToGrabPosition();
 void pickUp();
 void drop();
+bool flipDroppedBlock();
+bool flipBlock();
+bool syncMoveBack(float arm_percent, float arm_seconds, float assy_revs,
+                  float assy_seconds, float back_at, float back_cm);
 bool flipTest();
 void checkStop();
 void saveClaw();
+bool localizeFromCorners();
+bool isCornerTag(int tag_id);
+void rememberBlock(int id, float x, float y, float range_cm);
+void forgetBlock(int id);
+int blockClosestToReturnLanes();
+bool deliverToReturnArea(const int *removed_ids, int removed_count);
+bool carryingObstacleDetected();
 
-const int BLOCK_TAG_ID = 10;  // Tag on the box face to drive up to.
+extern float robot_x;
+extern float robot_y;
+extern float robot_theta;
+bool search_boundary_active = false;
+int carried_tag_id = 0;
+int preferred_tag_id = 0;
+bool carry_guard_active = false;
 
 /* Stop from the Serial Monitor: send anything (for example "stop") while the
 *  program is running. The wheels brake at once, the claw stops where it is,
@@ -73,6 +110,8 @@ bool program_running = false;
 void checkStop() {
   if (!program_running || !Serial.available()) return;
   program_running = false;
+  search_boundary_active = false;
+  carry_guard_active = false;
   motorHalt(LMOTOR);
   motorHalt(RMOTOR);
   saveClaw();                    // Remember where the claw stopped.
@@ -84,19 +123,7 @@ void checkStop() {
   asm volatile("jmp 0");         // Restart the sketch.
 }
 
-// ===================== YOUR PROGRAM: edit this =====================
-// Runs once after the startup wait. Building blocks:
-//   driveToBox(id)         find the tag, nudge the box square, stop 5.5 cm away
-//   moveToGrabPosition()   sidestep so the claw is over the box
-//   pickUp() / drop() / flipBlock() / flipTest()
-//   driveDistance(cm) / rotateCCW(deg) / returnToStart()
-void runProgram() {
-  if (!driveToBox(BLOCK_TAG_ID)) return;
-  if (!moveToGrabPosition()) return;
-  flipTest();  // Pick up, put down, step back, flip.
-}
-// ===================================================================
-
+// Initialize the robot, optionally open calibration, then run one cleanup.
 int main() {
   init();
 
@@ -110,7 +137,7 @@ int main() {
   initClaw();
 
   // Startup wait: nothing moves yet. Any Serial input opens claw calibration.
-  Serial.println(F("MILESTONE 3. Program starts in 5 s."));
+  Serial.println(F("MILESTONE 4. Program starts in 5 s."));
   Serial.println(F("Send anything now to calibrate the claw instead."));
   unsigned long wait_start = millis();
   while (millis() - wait_start < START_DELAY_MS) {
@@ -147,12 +174,18 @@ int main() {
     delay(300);
   }
 
-  // Define the initial axle-center position and heading as (0, 0, 0).
+  // Start encoder tracking in a local frame. Localization can move that frame
+  // to the field coordinates before the first drive leg.
   initOdometry();
   program_running = true;  // From here on, Serial input stops the robot.
   clawHome();
-  runProgram();
-  Serial.println(F("Program finished. Send anything to open claw calibration."));
+  bool ready = !LOCALIZE_AT_START || localizeFromCorners();
+  if (ready && runPlaypen()) {
+    Serial.println(F("Cleanup complete. Robot returned to (0, 0)."));
+  } else {
+    Serial.println(F("Cleanup incomplete. Check the last reported step."));
+  }
+  Serial.println(F("Send anything to open claw calibration."));
 
   // Stay stopped when the program ends or gives up.
   stopDriving();

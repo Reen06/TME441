@@ -17,7 +17,7 @@ long odom_last_r = 0;
 unsigned long odom_last_report = 0;
 bool odom_ready = false;
 
-// Normalize to [-pi, pi] for shortest-angle turns.
+// Normalize an angle a in radians to [-pi, pi] for shortest-angle turns.
 float wrapRadians(float a) {
   const float pi_rad = PI;
   while (a > pi_rad) a -= 2.0f * pi_rad;
@@ -25,16 +25,23 @@ float wrapRadians(float a) {
   return a;
 }
 
+// Print the encoder-estimated axle position [cm] and heading [deg].
 void printOdometry() {
   Serial.print(F("Pose X=")); Serial.print(robot_x);
   Serial.print(F(", Y=")); Serial.print(robot_y);
   Serial.print(F(", theta=")); Serial.println(robot_theta * 180.0f / PI);
 }
 
+// Start tracking in a local frame with the axle position and heading at zero.
 void initOdometry() {
-  robot_x = 0.0f;
-  robot_y = 0.0f;
-  robot_theta = 0.0f;
+  setOdometry(0.0f, 0.0f, 0.0f);
+}
+
+// Assign the measured axle pose in cm and radians and take a new encoder baseline.
+void setOdometry(float x, float y, float heading_rad) {
+  robot_x = x;
+  robot_y = y;
+  robot_theta = wrapRadians(heading_rad);
   odom_last_l = enc_l.read();
   odom_last_r = enc_r.read();
   odom_last_report = millis();
@@ -78,7 +85,7 @@ void updateOdometry() {
   }
 }
 
-// Capture residual wheel motion while the robot is settling or waiting.
+// Wait duration_ms milliseconds while tracking residual wheel motion.
 void odometryDelay(unsigned long duration_ms) {
   const unsigned long started = millis();
   while (millis() - started < duration_ms) {
@@ -88,20 +95,25 @@ void odometryDelay(unsigned long duration_ms) {
   updateOdometry();
 }
 
-// Recheck encoder-estimated angle after every turn, using bounded attempts.
+// Turn to desired_rad in the current coordinate frame with the default tolerance.
 bool faceHeading(float desired_rad) {
+  return faceHeadingWithin(desired_rad, HOME_HEADING_TOL_DEG);
+}
+
+// Turn to desired_rad and return whether the encoder heading reaches tolerance_deg.
+bool faceHeadingWithin(float desired_rad, float tolerance_deg) {
   for (int i = 0; i < HOME_MAX_ATTEMPTS; ++i) {
     updateOdometry();
     float error_deg = wrapRadians(desired_rad - robot_theta) * 180.0f / PI;
-    if (abs(error_deg) <= HOME_HEADING_TOL_DEG) return true;
+    if (abs(error_deg) <= tolerance_deg) return true;
     if (!rotateCCW(error_deg)) return false;
   }
   updateOdometry();
-  return abs(wrapRadians(desired_rad - robot_theta) * 180.0f / PI) <= HOME_HEADING_TOL_DEG;
+  return abs(wrapRadians(desired_rad - robot_theta) * 180.0f / PI) <= tolerance_deg;
 }
 
-// A direct return is suitable for the clear tag-tracking arena.
-// The ultrasonic guard stops for reported obstacles, not active path planning.
+// Drive to (0, 0) and face +X in the field coordinate frame. Return
+// true if both are within tolerance. Stop if the sonar detects an obstacle.
 bool returnToStart() {
   stopDriving();
   odometryDelay(200);

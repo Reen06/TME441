@@ -30,6 +30,7 @@
  *   drop()                assy down -> arm open
  *   syncMove()            arm and assembly move at the same time
  *   flipBlock()           tip the box over: go to the flip start, then syncMove to the end
+ *   flipDroppedBlock()    back up and tip a box after drop()
  *   flipTest()            pickUp -> drop -> step back -> flipBlock
  *   moveToGrabPosition()  sidestep from "centred on the box" to "claw over the box"
  */
@@ -44,8 +45,10 @@ const unsigned int CLAW_MAGIC = 0xC1A4;
 ClawMemory claw;
 Servo arm_servo;
 
-void saveClaw() { EEPROM.put(0, claw); }  // Only rewrites bytes that changed.
+// Save the current claw position to EEPROM, writing only changed bytes.
+void saveClaw() { EEPROM.put(0, claw); }
 
+// Load the saved claw position. Assume both motors are down on a new board.
 void loadClaw() {
   EEPROM.get(0, claw);
   if (claw.magic == CLAW_MAGIC) return;
@@ -53,6 +56,7 @@ void loadClaw() {
 }
 
 // --- Motor B: assembly winch ---
+// Switch off power to the winch coils.
 void assyCoilsOff() {
   for (int i = 0; i < 4; i++) digitalWrite(ASSY_PINS[i], LOW);
 }
@@ -94,7 +98,10 @@ void assyTo(float revs) {
   assyJog((long)(revs * ASSY_STEPS_PER_REV) - claw.assy_steps);
 }
 
+// Raise the assembly to the configured upper position.
 void assyUp() { assyTo(ASSY_UP_REVS); }
+
+// Lower the assembly to its calibrated zero.
 void assyDown() { assyTo(0.0f); }
 
 // --- Motor A: arm servo ---
@@ -134,8 +141,11 @@ void armTo(float percent, float speed_percent_s) {
   odometryDelay(CLAW_SETTLE_MS);
 }
 
+// Open the arm to the configured position.
 void armUp() { armTo(ARM_OPEN_PERCENT, ARM_OPEN_SPEED_PERCENT_S); }
-void armDown() { armTo(0.0f, ARM_CLOSE_SPEED_PERCENT_S); }  // Grip: all the way down.
+
+// Close the arm to its calibrated zero to grip a block.
+void armDown() { armTo(0.0f, ARM_CLOSE_SPEED_PERCENT_S); }
 
 // --- Both motors at once ---
 // Smooth 0 -> 1 curve for a move: speed ramps up over the first SYNC_RAMP of
@@ -158,15 +168,15 @@ float easedProgress(float time_part) {
  * 0 means "as fast as possible".
  *
  *   syncMove(0, 2, 0.7, 3);  // arm down in 2 s while the assembly rises in 3 s
- *
- * syncMoveBack() does the same and also backs the robot up by back_cm, starting
- * once the arm is back_at percent of the way through its move.
  */
 void syncMove(float arm_percent, float arm_seconds, float assy_revs, float assy_seconds) {
   syncMoveBack(arm_percent, arm_seconds, assy_revs, assy_seconds, 0.0f, 0.0f);
 }
 
-void syncMoveBack(float arm_percent, float arm_seconds, float assy_revs,
+// Move the arm to arm_percent in arm_seconds and the assembly to assy_revs
+// in assy_seconds. Back up back_cm starting at back_at percent arm progress.
+// Returns false if the wheels fail to cover the requested backing distance.
+bool syncMoveBack(float arm_percent, float arm_seconds, float assy_revs,
                   float assy_seconds, float back_at, float back_cm) {
   arm_percent = constrain(arm_percent, 0.0f, 100.0f);
   assy_revs = constrain(assy_revs, 0.0f, ASSY_UP_REVS);
@@ -185,6 +195,7 @@ void syncMoveBack(float arm_percent, float arm_seconds, float assy_revs,
   int arm_now = arm_start;
   bool backing = false;              // Wheels are moving right now.
   bool back_done = (back_cm <= 0.0f);
+  bool back_ok = back_done;
   long back_start_l = 0;
   long back_start_r = 0;
   unsigned long back_start_ms = 0;
@@ -210,8 +221,8 @@ void syncMoveBack(float arm_percent, float arm_seconds, float assy_revs,
     }
     if (backing) {
       // Done when the distance is covered, or give up if the wheels are stuck.
-      if (-wheelTravelCM(back_start_l, back_start_r) >= back_cm ||
-          millis() - back_start_ms >= FLIP_BACK_TIMEOUT_MS) {
+      back_ok = -wheelTravelCM(back_start_l, back_start_r) >= back_cm;
+      if (back_ok || millis() - back_start_ms >= FLIP_BACK_TIMEOUT_MS) {
         driveAtSpeed(0.0f);  // Brake.
         backing = false;
         back_done = true;
@@ -239,6 +250,7 @@ void syncMoveBack(float arm_percent, float arm_seconds, float assy_revs,
   if (!ASSY_HOLD_WHEN_STOPPED) assyCoilsOff();
   saveClaw();
   odometryDelay(CLAW_SETTLE_MS);
+  return back_ok;
 }
 
 // --- Flip: tip the box over (numbers in claw_settings.h) ---
@@ -250,13 +262,22 @@ void flipStart() {
 }
 
 // From the start position, both motors move to their end positions at the
-// same time, each over its own time. Part-way through, the robot backs up.
-void flipBlock() {
+// same time. Returns true if the robot covers the backing distance.
+bool flipBlock() {
   flipStart();
   Serial.println(F("Flip: moving both motors."));
-  syncMoveBack(FLIP_ARM_END, FLIP_ARM_TIME, FLIP_ASSY_END, FLIP_ASSY_TIME,
-               FLIP_BACK_AT, FLIP_BACK_CM);
-  Serial.println(F("Flip: done."));
+  const bool back_ok = syncMoveBack(FLIP_ARM_END, FLIP_ARM_TIME, FLIP_ASSY_END, FLIP_ASSY_TIME,
+                                    FLIP_BACK_AT, FLIP_BACK_CM);
+  Serial.println(back_ok ? F("Flip: motion complete.") : F("Flip: backing distance not reached."));
+  return back_ok;
+}
+
+// Back away from a released block, correct the heading, then tip it over.
+// Returns false if a movement fails.
+bool flipDroppedBlock() {
+  if (!driveDistance(-FLIP_STEP_BACK_CM)) return false;
+  if (FLIP_STEP_TURN_DEG != 0.0f && !rotateCCW(FLIP_STEP_TURN_DEG)) return false;
+  return flipBlock();
 }
 
 // Flip the box starting from the grab position: pick it up, put it straight
@@ -266,10 +287,7 @@ void flipBlock() {
 bool flipTest() {
   pickUp();
   drop();
-  if (!driveDistance(-FLIP_STEP_BACK_CM)) return false;
-  if (FLIP_STEP_TURN_DEG != 0.0f && !rotateCCW(FLIP_STEP_TURN_DEG)) return false;
-  flipBlock();
-  return true;
+  return flipDroppedBlock();
 }
 
 // --- Setup ---
@@ -291,7 +309,7 @@ void clawHome() {
  * Start: robot centred on the box, ultrasonic sensor 5.5 cm from its face
  * (where driveToBox() stops). End: same heading, shifted so the claw is over
  * the box. Path: back up, turn 90 right, sidestep, turn 90 left, lower the
- * assembly with the arm still open, then drive in.
+ * assembly with the arm still open, then drive in. Return false if a move fails.
  */
 bool moveToGrabPosition() {
   clawHome();

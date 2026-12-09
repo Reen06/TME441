@@ -42,7 +42,8 @@ void stopDriving() {
   updateOdometry();
 }
 
-// --- Speed profile: all distances in cm, returned speed in cm/s ---
+// Return the ramp speed in cm/s given the progress and target in cm. The
+// profile starts and ends at minimum speed and stays below max_speed_cm_s.
 float rampSpeed(float progress_cm, float target_cm, float max_speed_cm_s) {
   const float min_speed = MIN_MOTION_SPEED_CM_S;
   const float min_speed_sq = min_speed * min_speed;
@@ -69,6 +70,7 @@ float rampSpeed(float progress_cm, float target_cm, float max_speed_cm_s) {
 /*
  * Move each wheel by its own distance: positive = forward, negative = backward.
  * Each wheel brakes at its target; a zero distance keeps that wheel braked.
+ * max_speed_cm_s sets the speed ceiling. Returns false on a stall or guard stop.
  */
 bool moveWheels(float distance_l_cm, float distance_r_cm, float max_speed_cm_s) {
   // 1. Check calibration and speed limits.
@@ -112,6 +114,15 @@ bool moveWheels(float distance_l_cm, float distance_r_cm, float max_speed_cm_s) 
   while (!finished_l || !finished_r) {
     updateOdometry();
     const unsigned long now_ms = millis();
+    if (search_boundary_active && !insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM)) {
+      stopDriving();
+      Serial.println(F("ERROR: Search reached the playpen clearance limit."));
+      return false;
+    }
+    if (carry_guard_active && carryingObstacleDetected()) {
+      stopDriving();
+      return false;
+    }
     if (home_guard_active && distance_l_cm > 0.0f && distance_r_cm > 0.0f &&
         now_ms - last_home_range_ms >= 60UL) {
       last_home_range_ms = now_ms;
@@ -189,6 +200,10 @@ bool moveWheels(float distance_l_cm, float distance_r_cm, float max_speed_cm_s) 
   stopDriving();
   if (success) {
     odometryDelay(BRAKE_SETTLE_MS);
+    if (search_boundary_active && !insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM)) {
+      Serial.println(F("ERROR: Search reached the playpen clearance limit."));
+      return false;
+    }
   } else {
     Serial.println(F("Movement stopped: timeout or no encoder progress."));
   }

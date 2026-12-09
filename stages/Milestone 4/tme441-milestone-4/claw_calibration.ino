@@ -14,6 +14,7 @@
  * rise / fall move both.
  */
 
+// Print the commands available in the calibration menu.
 void printClawHelp() {
   Serial.println(F("--- Claw commands ---"));
   Serial.println(F("MOVE"));
@@ -51,6 +52,7 @@ void printClawHelp() {
   Serial.println(F("  run              start the program (WHEELS MOVE)"));
 }
 
+// Print the current arm and assembly positions and the live settings.
 void printClawStatus() {
   Serial.print(F("ARM  at ")); Serial.print(claw.arm_percent, 0);
   Serial.print(F(" %, opens to ")); Serial.print(ARM_OPEN_PERCENT, 0);
