@@ -28,6 +28,9 @@ float FLIP_STEP_TURN_DEG = 2.0f;   // [deg] flip test: after stepping back, turn
 float FLIP_BACK_AT = 60.0f;       // [%]   how far through the arm's move the robot starts backing up
 float FLIP_BACK_CM = 5.0f;        // [cm]  how far the robot backs up during the flip (0 = stay put)
 float FLIP_ASSY_TIME = 0.5f;      // [s]   how long the assembly takes
+const int FLIPS_PER_DROP = 2;
+const float FLIP_CUBE_FORWARD_CM = 2.0f;  // Estimated outward travel of the cube per flip.
+const float FLIP_REAPPROACH_BACK_CM = 30.0f;  // Extra backup before ranging the cube for the next flip.
 
 // ---------------- Directions ----------------
 // Change to the opposite value if a motor moves the wrong way, then re-zero.
@@ -50,7 +53,7 @@ const float SYNC_RAMP = 0.15f;                  // Sync and flip: share of the t
 // ---------------- Grab position ----------------
 // Relative to the centred approach at BOX_STOP_CM in navigation.ino.
 const float GRAB_BACK_CM = 16.0f;        // Back up this far before turning.
-const float GRAB_SHIFT_RIGHT_CM = 5.5f;  // Sidestep right to align the left-offset claw.
+const float GRAB_SHIFT_RIGHT_CM = 7.5f;  // Claw is this far left of the camera, so sidestep right.
 const float GRAB_FORWARD_CM = 0.5f;      // + = end closer to the box, - = further.
 
 // ---------------- Wiring and hardware ----------------

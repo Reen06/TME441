@@ -29,7 +29,7 @@ void printClawHelp() {
   Serial.println(F("FLIP"));
   Serial.println(F("  flip             go to the flip start, then flip (WHEELS BACK UP)"));
   Serial.println(F("  flip start       go to the flip start only"));
-  Serial.println(F("  flip test        pickup, drop, step back, flip (WHEELS MOVE)"));
+  Serial.println(F("  flip test        pickup, drop, and run delivery flips (WHEELS MOVE)"));
   Serial.println(F("SET (until restart; edit claw_settings.h to keep)"));
   Serial.println(F("  flip arm start 30    flip arm end 0    flip arm time 2"));
   Serial.println(F("  flip assy start 0    flip assy end 0.5 flip assy time 2"));
@@ -130,7 +130,7 @@ void clawCalibration() {
     } else if (line == "flip start") {
       flipStart();
     } else if (line == "flip test") {
-      if (!flipTest()) Serial.println(F("Step back or turn failed."));
+      if (!flipTest()) Serial.println(F("Flip test stopped after a failed movement."));
     } else if (line.startsWith("fturn ")) {
       FLIP_STEP_TURN_DEG = constrain(line.substring(6).toFloat(), -45.0f, 45.0f);
     } else if (line.startsWith("fstep ")) {

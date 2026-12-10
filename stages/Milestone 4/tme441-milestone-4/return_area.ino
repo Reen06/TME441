@@ -10,6 +10,7 @@ const float CARRY_SPEED_CM_S = 8.0f;
 const float CARRY_POSITION_TOL_CM = 0.8f;
 const float CARRY_HEADING_TOL_DEG = 1.0f;
 const float CARRY_STOP_ECHO_CM = 27.0f;
+const float FLIPPED_BLOCK_REACH_CM = CARRY_BLOCK_FORWARD_CM + FLIPS_PER_DROP * FLIP_CUBE_FORWARD_CM;
 const int MAX_CARRY_LEGS = 55;
 const unsigned long CARRY_SETTLE_MS = 150UL;
 
@@ -251,9 +252,8 @@ bool returnLaneClear(PointCM release) {
 // With the robot at the release pose, check that the predicted flipped cube
 // stays fully within the return area even if it lands on a diagonal.
 bool blockFitsReturnArea() {
-  const float reach = CARRY_BLOCK_FORWARD_CM + RETURN_FLIP_FORWARD_CM;
-  const float x = robot_x + reach * cos(robot_theta) - GRAB_SHIFT_RIGHT_CM * sin(robot_theta);
-  const float y = robot_y + reach * sin(robot_theta) + GRAB_SHIFT_RIGHT_CM * cos(robot_theta);
+  const float x = robot_x + FLIPPED_BLOCK_REACH_CM * cos(robot_theta) - GRAB_SHIFT_RIGHT_CM * sin(robot_theta);
+  const float y = robot_y + FLIPPED_BLOCK_REACH_CM * sin(robot_theta) + GRAB_SHIFT_RIGHT_CM * cos(robot_theta);
   const float radius = sqrt(2.0f) * BLOCK_HALF_WIDTH_CM;
   return x - radius >= RETURN_X_MIN_CM && x + radius <= RETURN_X_MAX_CM &&
       y - radius >= RETURN_Y_MIN_CM && y + radius <= 0.0f;
@@ -274,8 +274,7 @@ bool deliverToReturnArea(const int *removed_ids, int removed_count) {
 
     const PointCM target = RETURN_SLOTS[slot];
     // When facing south, the left-mounted claw is on the field's +X side.
-    const PointCM release = {target.x - GRAB_SHIFT_RIGHT_CM,
-                             target.y + CARRY_BLOCK_FORWARD_CM + RETURN_FLIP_FORWARD_CM};
+    const PointCM release = {target.x - GRAB_SHIFT_RIGHT_CM, target.y + FLIPPED_BLOCK_REACH_CM};
     const PointCM lane = {release.x, CARRY_LANE_Y_CM};
     if (!returnLaneClear(release)) {
       Serial.println(F("Carry: drop lane blocked by a mapped obstacle."));

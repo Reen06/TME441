@@ -30,8 +30,8 @@
  *   drop()                assy down -> arm open
  *   syncMove()            arm and assembly move at the same time
  *   flipBlock()           tip the box over: go to the flip start, then syncMove to the end
- *   flipDroppedBlock()    back up and tip a box after drop()
- *   flipTest()            pickUp -> drop -> step back -> flipBlock
+ *   flipDroppedBlock()    back up and run the configured flips after drop()
+ *   flipTest()            pickUp -> drop -> flipDroppedBlock
  *   moveToGrabPosition()  sidestep from "centred on the box" to "claw over the box"
  */
 
@@ -272,22 +272,57 @@ bool flipBlock() {
   return back_ok;
 }
 
-// Back away from a released block, correct the heading, then tip it over.
-// Returns false if a movement fails.
-bool flipDroppedBlock() {
-  if (!driveDistance(-FLIP_STEP_BACK_CM)) return false;
-  if (FLIP_STEP_TURN_DEG != 0.0f && !rotateCCW(FLIP_STEP_TURN_DEG)) return false;
-  return flipBlock();
+// Move right_cm sideways relative to heading_rad, then face that heading again.
+// Negative distances shift left. Return false if a movement fails.
+bool shiftForFlip(float right_cm, float heading_rad) {
+  return faceHeading(heading_rad - PI / 2.0f) &&
+      driveDistance(right_cm) && faceHeading(heading_rad);
 }
 
-// Flip the box starting from the grab position: pick it up, put it straight
-// back down, step back FLIP_STEP_BACK_CM, and flip. The robot drifts
-// clockwise while backing up, so it then turns FLIP_STEP_TURN_DEG
-// counter-clockwise to face the box again. Returns false if a move fails.
+// Retreat, centre the sensor on the cube, and approach to the estimated
+// first-flip clearance. Restore the claw offset before running the next flip.
+// Apply the field boundary only when starting from a localized field pose.
+bool lineUpNextFlip(float heading_rad, bool keep_inside_playpen) {
+  clawHome();
+  Serial.print(F("Flip: backing up [cm]: ")); Serial.println(FLIP_REAPPROACH_BACK_CM);
+  if (!faceHeading(heading_rad) || !driveDistance(-FLIP_REAPPROACH_BACK_CM) ||
+      !shiftForFlip(-GRAB_SHIFT_RIGHT_CM, heading_rad)) return false;
+
+  const float stop_cm = CARRY_BLOCK_FORWARD_CM + FLIP_STEP_BACK_CM -
+                        SENSOR_AHEAD_OF_AXLE_CM - BLOCK_HALF_WIDTH_CM;
+  const float max_travel_cm = FLIP_REAPPROACH_BACK_CM + FLIP_BACK_CM +
+                              FLIP_CUBE_FORWARD_CM + BLOCK_HALF_WIDTH_CM;
+  Serial.print(F("Flip: ultrasonic approach target [cm]: ")); Serial.println(stop_cm);
+  return approachBox(stop_cm, max_travel_cm, keep_inside_playpen) &&
+      shiftForFlip(GRAB_SHIFT_RIGHT_CM, heading_rad);
+}
+
+// Back away from a released block and tip it FLIPS_PER_DROP times. Reacquire
+// the cube with sonar between flips. Return false if a movement fails.
+bool flipDroppedBlock(bool keep_inside_playpen) {
+  if (!driveDistance(-FLIP_STEP_BACK_CM)) return false;
+  if (FLIP_STEP_TURN_DEG != 0.0f && !rotateCCW(FLIP_STEP_TURN_DEG)) return false;
+
+  const float flip_heading = robot_theta;
+  for (int flip = 1; flip <= FLIPS_PER_DROP; ++flip) {
+    if (flip > 1 && !lineUpNextFlip(flip_heading, keep_inside_playpen)) {
+      Serial.println(F("ERROR: Could not reposition for the next flip."));
+      return false;
+    }
+    Serial.print(F("Drop flip ")); Serial.print(flip);
+    Serial.print(F(" of ")); Serial.println(FLIPS_PER_DROP);
+    if (!flipBlock()) return false;
+  }
+  return true;
+}
+
+// Pick up the box from the grab position, drop it, then run the normal
+// post-drop flip sequence. Return false if a flip movement fails.
 bool flipTest() {
+  initOdometry();
   pickUp();
   drop();
-  return flipDroppedBlock();
+  return flipDroppedBlock(false);
 }
 
 // --- Setup ---

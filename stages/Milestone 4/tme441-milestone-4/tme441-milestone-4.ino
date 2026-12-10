@@ -57,6 +57,7 @@ SearchResult searchStation(float x, float y, const int *removed_ids, int removed
 DropRoute nearestEdge(float x, float y);
 bool runPlaypen();
 bool driveToBox(int tag_id);
+bool approachBox(float stop_cm, float max_travel_cm, bool keep_inside_playpen);
 void stopDriving();
 bool driveDistance(float distance_cm);
 bool rotateCCW(float angle_degrees);
@@ -82,7 +83,7 @@ void clawHome();
 bool moveToGrabPosition();
 void pickUp();
 void drop();
-bool flipDroppedBlock();
+bool flipDroppedBlock(bool keep_inside_playpen = true);
 bool flipBlock();
 bool syncMoveBack(float arm_percent, float arm_seconds, float assy_revs,
                   float assy_seconds, float back_at, float back_cm);

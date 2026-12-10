@@ -83,9 +83,10 @@ bool alignToTag(int tag_id) {
   return false;
 }
 
-// Drive straight toward an aligned block. Return true at stop_cm clearance
-// from the ultrasonic sensor, or false on a limit, stall or invalid echo.
-bool approachBox(float stop_cm) {
+// Drive toward an aligned block until the sonar reads stop_cm. Limit wheel
+// travel to max_travel_cm and enforce the tape boundary in field coordinates
+// when keep_inside_playpen is true. Return false on a limit, stall or bad echo.
+bool approachBox(float stop_cm, float max_travel_cm, bool keep_inside_playpen) {
   const float ticks_per_cm = ENCODER_TICKS_PER_WHEEL_REV / (PI * WHEEL_DIAMETER_CM);
   const long start_l = enc_l.read();
   const long start_r = enc_r.read();
@@ -125,8 +126,8 @@ bool approachBox(float stop_cm) {
       }
       // Allow for pose error at the starting corner while keeping the axle
       // from driving outward across the tape during an approach.
-      const float room = distanceToEdge(robot_x, robot_y, robot_theta, -PICKUP_AXLE_INSET_CM);
-      if (room <= PICKUP_AXLE_INSET_CM) {
+      if (keep_inside_playpen &&
+          distanceToEdge(robot_x, robot_y, robot_theta, -PICKUP_AXLE_INSET_CM) <= PICKUP_AXLE_INSET_CM) {
         stopDriving();
         Serial.println(F("ERROR: Reached the playpen limit before the box."));
         return false;
@@ -155,8 +156,8 @@ bool approachBox(float stop_cm) {
       furthest_r = progress_r;
       last_progress_r_ms = now_ms;
     }
-    if (abs(progress_l) / ticks_per_cm >= MAX_APPROACH_TRAVEL_CM ||
-        abs(progress_r) / ticks_per_cm >= MAX_APPROACH_TRAVEL_CM ||
+    if (abs(progress_l) / ticks_per_cm >= max_travel_cm ||
+        abs(progress_r) / ticks_per_cm >= max_travel_cm ||
         now_ms - last_progress_l_ms >= NO_PROGRESS_TIMEOUT_MS ||
         now_ms - last_progress_r_ms >= NO_PROGRESS_TIMEOUT_MS) {
       stopDriving();
@@ -177,6 +178,11 @@ bool approachBox(float stop_cm) {
   stopDriving();
   Serial.println(F("ERROR: Approach timeout."));
   return false;
+}
+
+// Approach for pickup with the normal travel and field limits.
+bool approachBox(float stop_cm) {
+  return approachBox(stop_cm, MAX_APPROACH_TRAVEL_CM, true);
 }
 
 // Return the backing distance in cm with 1 cm reserved for braking.

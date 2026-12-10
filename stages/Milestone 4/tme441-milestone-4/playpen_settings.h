@@ -46,6 +46,5 @@ const PointCM RETURN_SLOTS[MAX_BLOCKS] = {
   {54.0f, -15.0f}, {68.0f, -15.0f}, {82.0f, -15.0f}, {96.0f, -15.0f}
 };
 const float CARRY_BLOCK_FORWARD_CM = 20.0f;  // Axle to the lowered cube's centre.
-const float RETURN_FLIP_FORWARD_CM = 2.0f;  // Estimated outward motion during the flip.
 const float CARRY_SWEEP_RADIUS_CM = 27.0f;  // Farthest point from axle with cube held.
 const float CARRY_SELF_ECHO_CM = 13.0f;  // Maximum sonar echo from the held cube.
