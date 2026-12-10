@@ -85,13 +85,14 @@ SearchResult searchStation(float x, float y, const int *removed_ids, int removed
 
     float travel = min(SEARCH_STEP_CM, hypot(x - robot_x, y - robot_y));
     const float clearance = ultrasonicRangeCM();
-    if (clearance > 0.0f) travel = min(travel, clearance - SEARCH_CLEARANCE_CM);
+    const bool obstacle_ahead = clearance > 0.0f && !sonarEchoInReturnArea(clearance);
+    if (obstacle_ahead) travel = min(travel, clearance - SEARCH_CLEARANCE_CM);
     if (search_boundary_active) {
       const float room = distanceToEdge(robot_x, robot_y, robot_theta, SEARCH_FOOTPRINT_CM);
       travel = min(travel, room - WAYPOINT_TOL_CM);
     }
     if (travel < 1.0f) {
-      if (clearance > 0.0f && clearance < SEARCH_CLEARANCE_CM + 1.0f) {
+      if (obstacle_ahead && clearance < SEARCH_CLEARANCE_CM + 1.0f) {
         Serial.print(F("Search leg blocked. Sonar clearance [cm]: ")); Serial.println(clearance);
       }
       // At the corner, keep the initial turn pointed into the playpen.

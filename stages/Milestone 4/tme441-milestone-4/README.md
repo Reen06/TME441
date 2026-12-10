@@ -25,7 +25,7 @@ An Arduino Mega 2560 searches a 150 × 150 cm square for two to four April-tagge
 ## How the cleanup works
 
 1. The robot turns in place to locate itself using the corner tags, then drives toward the first waypoint at `(25, 25)`. It searches a five-by-five grid in a serpentine order. The waypoints are 25 cm apart, providing alternate views when a side tag is too close or too far from one waypoint. The robot checks for tags between short driving legs and takes camera readings every 30° at each waypoint. Encoder odometry keeps the search inside the tape using an inset for the chassis and claw.
-2. The camera selects the nearest eligible cube tag it can see with an estimated range of up to 70 cm. If the HuskyLens has yet to detect a block, the robot continues the sweep for a closer view. The robot centres on the selected ID, uses ultrasound to stop 5.5 cm from the cube face, and squares the cube with a short nudge when there is room. It sidesteps 5.5 cm to the right to line up the claw, then grabs and lifts the cube.
+2. The robot selects the first eligible cube tag the HuskyLens reports, with an estimated range of up to 150 cm. If the HuskyLens has yet to detect a block, the robot continues the sweep for a closer view. The robot centres on the selected ID, uses ultrasound to stop 5.5 cm from the cube face, and squares the cube with a short nudge when there is room. It sidesteps 5.5 cm to the right to line up the claw, then grabs and lifts the cube.
 3. The robot carries the cube to an unused slot in the return area between home and Tag 3. The claw sets it down, and the robot backs up and runs the two-motor flip sequence before returning to the search area. Set `ORGANIZE_BLOCKS` to `false` to use the closest edge for each cube.
 4. The robot records each completed tag ID so it can ignore cubes it has already moved. It checks the full grid again after a removal. It returns home after a clear pass or four removals. The return targets `(0, 0)` facing `+X`, with encoder tolerances of 3 cm and 3°. A clear pass with fewer than two removals is reported as incomplete.
 
@@ -35,9 +35,11 @@ In `playpen_settings.h`, `ORGANIZE_BLOCKS` and `LOCALIZE_AT_START` are enabled f
 
 ### Organized return area
 
-Tape a 50 × 25 cm return area outside the bottom edge between home and Tag 3, from `x = 50` to `x = 100` and from `y = -25` to `y = 0`. Its centre is `(75, -12.5)` cm.
+Tape a 60 × 30 cm return area outside the bottom edge between home and Tag 3, from `x = 45` to `x = 105` and from `y = -30` to `y = 0`. Its centre is `(75, -15)` cm.
 
-The robot maps cubes during its search and selects the nearest eligible cube when it sees one. Before the first organized pickup, it takes one local scan for nearby obstacles if it has room to turn. While carrying, it checks the swept footprint against the mapped cubes and updates the map from camera readings. An unexpected in-field sonar echo beyond the held cube can stop the drive and trigger replanning. The robot tries unused slots in order, sets the cube down facing out of the field, and runs the flip. The four target centres are `(57, -12.5)`, `(69, -12.5)`, `(81, -12.5)`, and `(93, -12.5)` cm.
+The robot maps cubes during its search. Before the first organized pickup, it takes one local scan for nearby obstacles if it has room to turn. While carrying, it checks the swept footprint against the mapped cubes and updates the map from camera readings. An unexpected in-field sonar echo beyond the held cube can stop the drive and trigger replanning. The robot tries unused slots in order, sets the cube down facing out of the field, and runs the flip. The four target centres are `(54, -15)`, `(68, -15)`, `(82, -15)`, and `(96, -15)` cm.
+
+The search skips cubes whose tags place them in the return area and reserves any drop slots they overlap. Sonar echoes projected into this area are ignored during the playpen search and the drive home.
 
 Measure the claw's loaded reach and the distance a cube moves outward during a flip. Update `CARRY_BLOCK_FORWARD_CM` and `RETURN_FLIP_FORWARD_CM` to centre the flipped cubes in their slots. Check `CARRY_SWEEP_RADIUS_CM` against the loaded turning footprint. Verify `CARRY_SELF_ECHO_CM` with a cube in the claw. A cube in the sonar beam can hide an obstacle behind it, so the pre-pickup map and camera updates matter during the carry.
 

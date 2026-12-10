@@ -23,7 +23,7 @@ float FLIP_ARM_END = 0.0f;        // [%]   arm position when the flip ends
 float FLIP_ARM_TIME = 2.0f;       // [s]   how long the arm takes
 float FLIP_ASSY_START = 0.0f;     // [rev] assembly height when the flip begins
 float FLIP_ASSY_END = 0.5f;       // [rev] assembly height when the flip ends
-float FLIP_STEP_BACK_CM = 11.0f;  // [cm]  flip test: after the drop, back up this far before the flip (LIVE: `fstep 12`)
+float FLIP_STEP_BACK_CM = 9.5f;   // [cm]  backup after the drop, before the flip (LIVE: `fstep 9.5`).
 float FLIP_STEP_TURN_DEG = 2.0f;   // [deg] flip test: after stepping back, turn this much CCW to undo the drift (LIVE: `fturn 5`)
 float FLIP_BACK_AT = 60.0f;       // [%]   how far through the arm's move the robot starts backing up
 float FLIP_BACK_CM = 5.0f;        // [cm]  how far the robot backs up during the flip (0 = stay put)

@@ -29,3 +29,14 @@ float ultrasonicRangeCM() {
   previous_range = (distance >= 2.0f && distance <= 400.0f) ? distance : -1.0f;
   return previous_range;
 }
+
+// Project a valid sonar clearance in cm along the robot's forward heading.
+PointCM sonarEchoPosition(float clearance_cm) {
+  const float distance = SENSOR_AHEAD_OF_AXLE_CM + clearance_cm;
+  return {robot_x + distance * cos(robot_theta), robot_y + distance * sin(robot_theta)};
+}
+
+// Check whether an echo is in the designated drop-off area beyond the tape.
+bool sonarEchoInReturnArea(float clearance_cm) {
+  return ORGANIZE_BLOCKS && clearance_cm > 0.0f && insideReturnArea(sonarEchoPosition(clearance_cm));
+}

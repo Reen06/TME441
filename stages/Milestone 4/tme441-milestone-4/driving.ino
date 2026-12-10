@@ -126,8 +126,8 @@ bool moveWheels(float distance_l_cm, float distance_r_cm, float max_speed_cm_s) 
     if (home_guard_active && distance_l_cm > 0.0f && distance_r_cm > 0.0f &&
         now_ms - last_home_range_ms >= 60UL) {
       last_home_range_ms = now_ms;
-      float clearance = ultrasonicRangeCM();
-      if ((clearance >= 0.0f && clearance <= HOME_OBSTACLE_CM) ||
+      const float clearance = ultrasonicRangeCM();
+      if ((clearance >= 0.0f && clearance <= HOME_OBSTACLE_CM && !sonarEchoInReturnArea(clearance)) ||
           (clearance < 0.0f && !HOME_ALLOW_NO_ECHO)) {
         Serial.println(F("ERROR: Return path blocked or range unavailable."));
         success = false;

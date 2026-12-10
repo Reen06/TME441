@@ -150,15 +150,15 @@ TagPose rangeAndHeadingToTag(int tag_id) {
   return best;
 }
 
-// Read the closest learned tag estimated to be in the arena. removed_ids
-// contains the removed_count completed IDs. Status follows TagPose.
+// Return the first eligible cube in camera report order while mapping the frame.
+// Skip the removed_count completed IDs in removed_ids. Status follows TagPose.
 TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
   updateOdometry();
   if (!cam.requestBlocks()) {
     Serial.println(F("ERROR: HuskyLens block request failed."));
     return {-1, 0, 0.0f, 0.0f};
   }
-  TagPose best = {0, 0, 0.0f, 0.0f};
+  TagPose first = {0, 0, 0.0f, 0.0f};
   while (cam.available()) {
     const HUSKYLENSResult result = cam.read();
     if (isCornerTag(result.ID)) continue;
@@ -190,16 +190,23 @@ TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
                     pose.range * cos(heading);
     const float y = robot_y + SENSOR_AHEAD_OF_AXLE_CM * sin(robot_theta) +
                     pose.range * sin(heading);
+    const PointCM centre = {x + BLOCK_HALF_WIDTH_CM * cos(heading),
+                            y + BLOCK_HALF_WIDTH_CM * sin(heading)};
+    if (ORGANIZE_BLOCKS && centre.y <= -BLOCK_HALF_WIDTH_CM && insideReturnArea(centre)) {
+      forgetBlock(result.ID);
+      reserveReturnSlots(centre);
+      logVisibleTag(result.ID, pose.range, F("already in return area"));
+      continue;
+    }
     if (!insidePlaypen(x, y, -TAG_EDGE_TOLERANCE_CM)) {
       logVisibleTag(result.ID, pose.range, F("estimated outside field"));
       continue;
     }
     logVisibleTag(result.ID, pose.range, F("pickup candidate"));
     if (ORGANIZE_BLOCKS) {
-      rememberBlock(result.ID, x + BLOCK_HALF_WIDTH_CM * cos(heading),
-                    y + BLOCK_HALF_WIDTH_CM * sin(heading), pose.range);
+      rememberBlock(result.ID, centre.x, centre.y, pose.range);
     }
-    if (best.status == 0 || pose.range < best.range) best = pose;
+    if (first.status == 0) first = pose;
   }
-  return best;
+  return first;
 }

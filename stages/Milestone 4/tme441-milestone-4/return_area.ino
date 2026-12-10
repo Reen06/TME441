@@ -60,15 +60,27 @@ float pointDistance(PointCM a, PointCM b) {
   return hypot(a.x - b.x, a.y - b.y);
 }
 
+// Test a point in field coordinates against the drop-off area outside the tape.
+bool insideReturnArea(PointCM point) {
+  return point.x >= RETURN_X_MIN_CM && point.x <= RETURN_X_MAX_CM &&
+      point.y >= RETURN_Y_MIN_CM && point.y < 0.0f;
+}
+
+// Reserve every drop slot whose cube could overlap a cube observed at centre.
+void reserveReturnSlots(PointCM centre) {
+  const float spacing = 2.0f * sqrt(2.0f) * BLOCK_HALF_WIDTH_CM;
+  for (int slot = 0; slot < MAX_BLOCKS; ++slot) {
+    if (pointDistance(centre, RETURN_SLOTS[slot]) <= spacing) used_return_slots[slot] = true;
+  }
+}
+
 // Check the forward sonar during a carry. Add an in-field echo beyond the
 // held cube to the map and request a stop if the echo is within braking range.
 bool carryingObstacleDetected() {
   const float clearance = ultrasonicRangeCM();
   if (clearance <= CARRY_SELF_ECHO_CM || clearance > CARRY_STOP_ECHO_CM) return false;
 
-  const float distance = SENSOR_AHEAD_OF_AXLE_CM + clearance;
-  const PointCM echo = {robot_x + distance * cos(robot_theta),
-                        robot_y + distance * sin(robot_theta)};
+  const PointCM echo = sonarEchoPosition(clearance);
   if (!insidePlaypen(echo.x, echo.y, 0.0f)) return false;
   bool mapped = false;
   for (int i = 0; i < sonar_obstacle_count; ++i) {
@@ -286,6 +298,10 @@ bool deliverToReturnArea(const int *removed_ids, int removed_count) {
     }
     odometryDelay(CARRY_SETTLE_MS);
     if (findPlaypenTag(removed_ids, removed_count).status < 0) return false;
+    if (used_return_slots[slot]) {
+      Serial.println(F("Carry: drop slot already occupied."));
+      continue;
+    }
     if (!returnLaneClear(release)) {
       Serial.println(F("Carry: obstacle detected in the drop lane."));
       continue;

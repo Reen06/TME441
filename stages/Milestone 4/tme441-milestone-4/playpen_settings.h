@@ -18,7 +18,7 @@ const float PICKUP_AXLE_INSET_CM = 2.0f;
 const float SENSOR_AHEAD_OF_AXLE_CM = 11.0f;  // Horizontal distance to the ultrasonic sensor face.
 const float BLOCK_HALF_WIDTH_CM = 4.0f;
 const float TAG_EDGE_TOLERANCE_CM = 8.0f;
-const float TAG_SEARCH_RANGE_CM = 70.0f;  // Maximum estimated range accepted for a cube tag.
+const float TAG_SEARCH_RANGE_CM = 150.0f;  // Maximum estimated range accepted for a cube tag.
 
 struct PointCM {
   float x;
@@ -38,12 +38,12 @@ const float CAMERA_FORWARD_OF_AXLE_CM = 11.0f;
 const float CAMERA_LEFT_OF_AXLE_CM = 0.0f;
 const float CAMERA_YAW_DEG = 0.0f;  // Positive when the camera points left.
 
-// Four slot centres outside the bottom edge between home and Tag 3.
-const float RETURN_X_MIN_CM = 50.0f;
-const float RETURN_X_MAX_CM = 100.0f;
-const float RETURN_Y_MIN_CM = -25.0f;
+// Four slot centres in the 60 by 30 cm area between home and Tag 3.
+const float RETURN_X_MIN_CM = 45.0f;
+const float RETURN_X_MAX_CM = 105.0f;
+const float RETURN_Y_MIN_CM = -30.0f;
 const PointCM RETURN_SLOTS[MAX_BLOCKS] = {
-  {57.0f, -12.5f}, {69.0f, -12.5f}, {81.0f, -12.5f}, {93.0f, -12.5f}
+  {54.0f, -15.0f}, {68.0f, -15.0f}, {82.0f, -15.0f}, {96.0f, -15.0f}
 };
 const float CARRY_BLOCK_FORWARD_CM = 20.0f;  // Axle to the lowered cube's centre.
 const float RETURN_FLIP_FORWARD_CM = 2.0f;  // Estimated outward motion during the flip.
