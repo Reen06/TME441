@@ -48,9 +48,9 @@ const float SYNC_RAMP = 0.15f;                  // Sync and flip: share of the t
                                                 // up, and again ramping down (0.05 to 0.5).
 
 // ---------------- Grab position ----------------
-// Relative to "centred on the box, ultrasonic sensor 5.5 cm from its face".
+// Relative to the centred approach at BOX_STOP_CM in navigation.ino.
 const float GRAB_BACK_CM = 16.0f;        // Back up this far before turning.
-const float GRAB_SHIFT_RIGHT_CM = 5.5f;  // Sidestep to the right.
+const float GRAB_SHIFT_RIGHT_CM = 5.5f;  // Sidestep right to align the left-offset claw.
 const float GRAB_FORWARD_CM = 0.5f;      // + = end closer to the box, - = further.
 
 // ---------------- Wiring and hardware ----------------

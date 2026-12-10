@@ -306,8 +306,8 @@ void clawHome() {
 
 // --- Programs ---
 /*
- * Start: robot centred on the box, ultrasonic sensor 5.5 cm from its face
- * (where driveToBox() stops). End: same heading, shifted so the claw is over
+ * Start: robot centred on the box at the BOX_STOP_CM ultrasonic clearance.
+ * End: same heading, shifted so the claw is over
  * the box. Path: back up, turn 90 right, sidestep, turn 90 left, lower the
  * assembly with the arm still open, then drive in. Return false if a move fails.
  */

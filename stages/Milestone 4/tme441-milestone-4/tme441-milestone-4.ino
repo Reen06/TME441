@@ -51,9 +51,9 @@ bool initTagCamera();
 void printTagDiagnostics();
 void logVisibleTag(int id, float range_cm, const __FlashStringHelper *status);
 SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &tag,
-                           bool survey_only, PointCM &last_scan);
+                           bool map_only, PointCM &last_scan);
 SearchResult searchStation(float x, float y, const int *removed_ids, int removed_count,
-                           TagPose &tag, bool survey_only, PointCM &last_scan);
+                           TagPose &tag, PointCM &last_scan);
 DropRoute nearestEdge(float x, float y);
 bool runPlaypen();
 bool driveToBox(int tag_id);
@@ -91,8 +91,6 @@ bool localizeFromCorners();
 bool isCornerTag(int tag_id);
 void rememberBlock(int id, float x, float y, float range_cm);
 void forgetBlock(int id);
-int blockClosestToReturnLanes();
-int mappedBlockCount();
 bool deliverToReturnArea(const int *removed_ids, int removed_count);
 bool carryingObstacleDetected();
 
@@ -101,7 +99,6 @@ extern float robot_y;
 extern float robot_theta;
 bool search_boundary_active = false;
 int carried_tag_id = 0;
-int preferred_tag_id = 0;
 bool carry_guard_active = false;
 
 /* Stop from the Serial Monitor: send anything (for example "stop") while the

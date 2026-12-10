@@ -60,33 +60,6 @@ float pointDistance(PointCM a, PointCM b) {
   return hypot(a.x - b.x, a.y - b.y);
 }
 
-// Return the number of distinct cubes currently stored in the field map.
-int mappedBlockCount() {
-  int count = 0;
-  for (const MappedBlock &block : mapped_blocks) {
-    if (block.id != 0) ++count;
-  }
-  return count;
-}
-
-// Return the learned ID closest to the return lanes, or zero if the map is empty.
-// Clearing these cubes first keeps the approach to the slots open.
-int blockClosestToReturnLanes() {
-  const float centre_x = 0.5f * (RETURN_SLOTS[0].x + RETURN_SLOTS[MAX_BLOCKS - 1].x);
-  const PointCM lane_centre = {centre_x - GRAB_SHIFT_RIGHT_CM, CARRY_LANE_Y_CM};
-  float nearest = INFINITY;
-  int id = 0;
-  for (const MappedBlock &block : mapped_blocks) {
-    if (block.id == 0) continue;
-    const float distance = pointDistance(block.centre, lane_centre);
-    if (distance < nearest) {
-      id = block.id;
-      nearest = distance;
-    }
-  }
-  return id;
-}
-
 // Check the forward sonar during a carry. Add an in-field echo beyond the
 // held cube to the map and request a stop if the echo is within braking range.
 bool carryingObstacleDetected() {
@@ -107,7 +80,7 @@ bool carryingObstacleDetected() {
     if (sonar_obstacle_count < MAX_SONAR_OBSTACLES) ++sonar_obstacle_count;
   }
   carry_sonar_blocked = true;
-  Serial.println(F("Carry path blocked by sonar. Replanning."));
+  Serial.print(F("Carry path blocked by sonar [cm]: ")); Serial.println(clearance);
   return true;
 }
 
@@ -278,24 +251,45 @@ bool blockFitsReturnArea() {
 // removed ID list during camera checks. Returns false if no slot is reachable.
 bool deliverToReturnArea(const int *removed_ids, int removed_count) {
   // Reverse the straight pickup leg before the first loaded turn.
-  if (!driveDistance(-(GRAB_BACK_CM + GRAB_FORWARD_CM))) return false;
+  Serial.println(F("Carry: backing out from pickup."));
+  if (!driveDistance(-(GRAB_BACK_CM + GRAB_FORWARD_CM))) {
+    Serial.println(F("ERROR: Could not reverse after pickup."));
+    return false;
+  }
   for (int slot = 0; slot < MAX_BLOCKS; ++slot) {
     if (used_return_slots[slot]) continue;
+    Serial.print(F("Carry: trying drop slot ")); Serial.println(slot + 1);
 
     const PointCM target = RETURN_SLOTS[slot];
     // When facing south, the left-mounted claw is on the field's +X side.
     const PointCM release = {target.x - GRAB_SHIFT_RIGHT_CM,
                              target.y + CARRY_BLOCK_FORWARD_CM + RETURN_FLIP_FORWARD_CM};
     const PointCM lane = {release.x, CARRY_LANE_Y_CM};
-    if (!returnLaneClear(release)) continue;
+    if (!returnLaneClear(release)) {
+      Serial.println(F("Carry: drop lane blocked by a mapped obstacle."));
+      continue;
+    }
     const CarryResult result = moveToReturnLane(lane, removed_ids, removed_count);
-    if (result == CARRY_FAULT) return false;
-    if (result == CARRY_BLOCKED) continue;
+    if (result == CARRY_FAULT) {
+      Serial.println(F("ERROR: Camera or movement failed on the carry route."));
+      return false;
+    }
+    if (result == CARRY_BLOCKED) {
+      Serial.println(F("Carry: no clear path to this drop lane."));
+      continue;
+    }
 
-    if (!faceHeadingWithin(-PI / 2.0f, CARRY_HEADING_TOL_DEG)) return false;
+    Serial.println(F("Carry: at drop lane, turning toward the slot."));
+    if (!faceHeadingWithin(-PI / 2.0f, CARRY_HEADING_TOL_DEG)) {
+      Serial.println(F("ERROR: Could not align with the drop slot."));
+      return false;
+    }
     odometryDelay(CARRY_SETTLE_MS);
     if (findPlaypenTag(removed_ids, removed_count).status < 0) return false;
-    if (!returnLaneClear(release)) continue;
+    if (!returnLaneClear(release)) {
+      Serial.println(F("Carry: obstacle detected in the drop lane."));
+      continue;
+    }
 
     const float lane_y = robot_y;
     const float travel = (lane_y - release.y) / -sin(robot_theta);

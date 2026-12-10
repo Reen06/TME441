@@ -201,7 +201,5 @@ TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
     }
     if (best.status == 0 || pose.range < best.range) best = pose;
   }
-  // Approach the preferred cube only when it is the closest one in view.
-  if (preferred_tag_id != 0 && best.id != preferred_tag_id) return {0, 0, 0.0f, 0.0f};
   return best;
 }
