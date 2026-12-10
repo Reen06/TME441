@@ -152,7 +152,11 @@ bool removeBlock(const TagPose &tag, const int *removed_ids, int removed_count) 
       if (result == SEARCH_FAULT || !faceHeading(pickup_heading)) return false;
     }
   }
-  if (!driveToBox(tag.id) || !moveToGrabPosition()) return false;
+  if (!driveToBox(tag.id)) return false;
+  if (!moveToGrabPosition()) {
+    Serial.println(F("ERROR: Could not line up the claw after reaching the block."));
+    return false;
+  }
   pickUp();
   updateOdometry();
   Serial.println(F("Pickup motion complete."));

@@ -11,7 +11,8 @@ const float MAX_ALIGNMENT_TURN_DEG = 10.0f;
 const int CENTERED_READINGS_REQUIRED = 3;
 const unsigned long ALIGNMENT_TIMEOUT_MS = 30000UL;
 const unsigned long ALIGNMENT_SETTLE_MS = 150UL;
-const float REACQUIRE_ANGLE_DEG = 25.0f;
+const float REACQUIRE_OFFSETS_DEG[] = {0.0f, 12.5f, 25.0f, -12.5f, -25.0f};
+const int REACQUIRE_VIEWS = sizeof(REACQUIRE_OFFSETS_DEG) / sizeof(REACQUIRE_OFFSETS_DEG[0]);
 const float BOX_STOP_CM = 5.5f;             // Final stop: sensor to box face.
 
 // Inside this clearance the side tag may disappear or the top tag may dominate.
@@ -32,23 +33,38 @@ const unsigned long RANGE_SAMPLE_INTERVAL_MS = 60UL;
 const unsigned long RANGE_REPORT_INTERVAL_MS = 250UL;
 const float MAX_APPROACH_TRAVEL_CM = 250.0f;  // Maximum encoder-measured wheel travel per tag
 
-// Centre on the selected learned tag ID. If it disappears, look on either
-// side of the last bearing. Returns true after three centred readings.
+// Centre on the selected learned tag ID. If it disappears, check the last
+// bearing and nearby angles. Returns true after three centred readings.
 bool alignToTag(int tag_id) {
   const unsigned long start_time = millis();
   int centered_readings = 0;
-  int views_without_tag = 0;
+  int next_reacquire_view = 0;
   float last_heading = robot_theta;
   while (millis() - start_time < ALIGNMENT_TIMEOUT_MS) {
     const TagPose pose = rangeAndHeadingToTag(tag_id);
-    if (pose.status < 0) return false;
+    if (pose.status < 0) {
+      Serial.print(F("ERROR: Camera read or range estimate failed for pickup tag "));
+      Serial.println(tag_id);
+      return false;
+    }
     if (pose.status == 0) {
       centered_readings = 0;
-      if (++views_without_tag > 2) return false;
-      const float angle = views_without_tag == 1 ? REACQUIRE_ANGLE_DEG : -REACQUIRE_ANGLE_DEG;
-      if (!faceHeading(last_heading + angle * PI / 180.0f)) return false;
+      if (next_reacquire_view == REACQUIRE_VIEWS) {
+        Serial.print(F("ERROR: Lost pickup tag "));
+        Serial.println(tag_id);
+        return false;
+      }
+      if (next_reacquire_view == 0) {
+        Serial.print(F("Rechecking bearings for pickup tag "));
+        Serial.println(tag_id);
+      }
+      const float offset = REACQUIRE_OFFSETS_DEG[next_reacquire_view++];
+      if (!faceHeading(last_heading + offset * PI / 180.0f)) {
+        Serial.println(F("ERROR: Could not turn to look for pickup tag."));
+        return false;
+      }
     } else {
-      views_without_tag = 0;
+      next_reacquire_view = 0;
       last_heading = robot_theta + pose.heading * PI / 180.0f;
       if (abs(pose.heading) <= HEADING_TOLERANCE_DEG) {
         if (++centered_readings >= CENTERED_READINGS_REQUIRED) return true;
@@ -62,6 +78,8 @@ bool alignToTag(int tag_id) {
     }
     odometryDelay(ALIGNMENT_SETTLE_MS);
   }
+  Serial.print(F("ERROR: Alignment timed out for pickup tag "));
+  Serial.println(tag_id);
   return false;
 }
 
