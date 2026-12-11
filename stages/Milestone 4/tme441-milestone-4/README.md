@@ -1,6 +1,6 @@
 # TME 441 Milestone 4 — Cleaning up the playpen
 
-An Arduino Mega 2560 searches a 150 × 150 cm square for two to four April-tagged cubes. It picks up each cube, carries it to the return area outside the bottom edge, and flips it into an unused slot. After clearing the playpen, it returns to the bottom-left corner facing `+X`.
+An Arduino Mega 2560 searches a 150 × 150 cm square for four April-tagged cubes. It picks up each cube, carries it to an unused slot outside the bottom edge, and flips it twice. After the fourth delivery, it returns to the bottom-left corner facing `+X`.
 
 ## Set up and run
 
@@ -24,10 +24,10 @@ An Arduino Mega 2560 searches a 150 × 150 cm square for two to four April-tagge
 
 ## How the cleanup works
 
-1. The robot turns in place to locate itself using the corner tags, then drives toward the first waypoint at `(25, 25)`. It searches a five-by-five grid in a serpentine order. The waypoints are 25 cm apart, providing alternate views when a side tag is too close or too far from one waypoint. The robot checks for tags between short driving legs and takes camera readings every 30° at each waypoint. Encoder odometry keeps the search inside the tape using an inset for the chassis and claw.
-2. The robot selects the first eligible cube tag the HuskyLens reports, with an estimated range of up to 150 cm. If the HuskyLens has yet to detect a block, the robot continues the sweep for a closer view. The robot centres on the selected ID, uses ultrasound to stop 5.5 cm from the cube face, and squares the cube with a short nudge when there is room. It sidesteps 7.5 cm to the right to line up the claw, then grabs and lifts the cube.
-3. The robot carries the cube to an unused slot in the return area between home and Tag 3. After the first flip, it backs up 30 cm, centres its front ultrasonic sensor on the cube, and approaches to the same estimated starting clearance. It shifts back into claw alignment and repeats the flip before returning to the search area. Set `ORGANIZE_BLOCKS` to `false` to use the closest edge for each cube.
-4. The robot records each completed tag ID so it can ignore cubes it has already moved. It checks the full grid again after a removal. It returns home after a clear pass or four removals. The return targets `(0, 0)` facing `+X`, with encoder tolerances of 3 cm and 3°. A clear pass with fewer than two removals is reported as incomplete.
+1. The robot locates itself using the corner tags, then scans in place from its launch position. If a full turn finds no eligible cube, it looks from other positions starting with the closest search station. It checks for tags between short driving legs and takes camera readings every 30° when scanning. Encoder odometry keeps the search inside the tape using an inset for the chassis and claw.
+2. The first eligible cube tag the HuskyLens reports becomes the pickup waypoint. If several faces of that cube are visible, the robot shifts sideways in 5 cm steps and re-centres. It approaches to 5.5 cm using ultrasound once it sees one centred face for three consecutive readings, then backs up 16 cm and checks the view. If multiple faces are visible, it moves 16 cm right, turns left toward the cube, and reapproaches. Once the backed-up view shows one face, it shifts right 7.5 cm to align the claw and checks again before lowering it.
+3. The robot carries the cube to an unused slot in the return area between home and Tag 3. After the first flip, it backs up 30 cm, centres its front ultrasonic sensor on the cube, and approaches to the same estimated starting clearance. After the second flip, it keeps the claw in position, drives forward 11 cm to push the cube, and backs up 7.5 cm before raising the claw. Set `ORGANIZE_BLOCKS` to `false` to use the closest edge for each cube.
+4. After both flips and the push, the robot records the cube's tag ID and starts a new scan from its current position. If it finishes a delivery too close to the tape to turn, it moves inside first. After four completed deliveries it heads to `(0, 0)` facing `+X`, with encoder tolerances of 3 cm and 3°. If the search ends early, it reports the number of completed deliveries.
 
 ## Extra credit
 
@@ -37,11 +37,11 @@ In `playpen_settings.h`, `ORGANIZE_BLOCKS` and `LOCALIZE_AT_START` are enabled f
 
 Tape a 60 × 30 cm return area outside the bottom edge between home and Tag 3, from `x = 45` to `x = 105` and from `y = -30` to `y = 0`. Its centre is `(75, -15)` cm.
 
-The robot maps cubes during its search. Before the first organized pickup, it takes one local scan for nearby obstacles if it has room to turn. While carrying, it checks the swept footprint against the mapped cubes and updates the map from camera readings. An unexpected in-field sonar echo beyond the held cube can stop the drive and trigger replanning. The robot tries unused slots in order and sets the cube down facing out of the field. The four target centres after both flips are `(54, -15)`, `(68, -15)`, `(82, -15)`, and `(96, -15)` cm.
+The robot maps cubes during its search. Before the first organized pickup, it takes one local scan for nearby obstacles if it has room to turn. While carrying, it checks the swept footprint against the mapped cubes and updates the map from camera readings. The robot tries unused slots in order and sets the cube down facing out of the field. The planned push is centred on one of the four slots at `(54, -15)`, `(68, -15)`, `(82, -15)`, or `(96, -15)` cm.
 
-The search skips cubes whose tags place them in the return area and reserves any drop slots they overlap. Sonar echoes projected into this area are ignored during the playpen search and the drive home.
+The search skips cubes whose tags place them in the return area and reserves any drop slots they overlap. Sonar is used on pickup and flip approaches, during the search, and on the drive home.
 
-Measure the claw's loaded reach and how far a cube moves outward per flip. Update `CARRY_BLOCK_FORWARD_CM` and `FLIP_CUBE_FORWARD_CM` to centre the flipped cubes in their slots. Check `CARRY_SWEEP_RADIUS_CM` against the loaded turning footprint. Verify `CARRY_SELF_ECHO_CM` with a cube in the claw. A cube in the sonar beam can hide an obstacle behind it, so the pre-pickup map and camera updates matter during the carry.
+Measure the claw's loaded reach and how far a cube moves outward per flip. Update `CARRY_BLOCK_FORWARD_CM` and `FLIP_CUBE_FORWARD_CM` to centre the final push on each slot. Check `CARRY_SWEEP_RADIUS_CM` against the loaded turning footprint.
 
 ### On-line localization
 
@@ -56,7 +56,7 @@ Put the centres of the three printed corner tags at these field coordinates and 
 
 Start anywhere in the field with room to turn in place. The robot rotates to measure the three bearings, estimates its axle position and heading, and uses that field pose to initialize the cleanup. It stops if it cannot see all three tags or the bearing fit exceeds the configured error limit. The finish remains `(0, 0)` facing `+X` regardless of the launch pose. Measure the camera offsets from the drive axle and check several known poses before a combined run.
 
-During startup, the Serial Monitor prints `Corner tag acquired` for each sighting it records. A failed scan reports the missing learned corner IDs. `Search waypoint` marks the start of the cube search.
+During startup, the Serial Monitor prints `Corner tag acquired` for each sighting it records. A failed scan reports the missing learned corner IDs. `Searching from current position` marks each new cube search, and `Pickup waypoint` shows the selected cube's estimated coordinates.
 
 Verify that the corner tags can all be read from the launch point. An opposite corner can be about 2 m away. If the corner tags also have a 40 cm read limit, set `LOCALIZE_AT_START` to `false` and start at `(0, 0)` facing `+X`. The robot reserves corner IDs for the signs in either mode.
 
@@ -76,6 +76,6 @@ Verify that the corner tags can all be read from the launch point. An opposite c
 
 - During the corner scan and cube search, the Serial Monitor reports visible cube tags with lines such as `Tag ID 7 seen, est 28.0 cm | pickup candidate`. It also reports unlearned IDs and reasons a visible cube may be skipped. `Mapped cube ID` confirms a cube is in the obstacle map, and `Picking up tag` identifies the selected cube. To inspect a full camera frame with the robot stopped, open the calibration menu during the startup wait at 9600 baud and enter `tags`.
 - Measure the radius from the axle midpoint to the farthest point of the robot with the claw homed. Check `SEARCH_FOOTPRINT_CM` and the extra waypoint clearance in `playpen_settings.h`. Verify the block size and the 11 cm horizontal distance from the drive axle to the ultrasonic sensor face. Camera range and heading coefficients are in `camera.ino`. Set `CALIBRATION_MODE` to `true` to log camera and sonar readings with the drive motors stopped.
-- Try layouts with two, three, and four cubes, including a cube by an edge, a cube by a corner, and a rotated cube. Mark each original top face so you can confirm it ends facing down. Check that every cube is fully outside the tape, the robot remains inside during its sweep, and its final pose matches the starting mark.
-- The software can check wheel motion during a flip. Successful gripping and physical cube orientation require visual verification. Wheel slip affects the estimated boundaries and home pose. A tilted or occluded tag can be missed, and a cube at about 45° can catch on the existing narrow bumper during the nudge.
+- Try a four-cube layout with a cube by an edge, a cube by a corner, and a rotated cube. Mark each original top face so you can confirm the final orientation. Check that every cube is fully outside the tape, the robot remains inside during its sweep, and its final pose is at home.
+- The software can check wheel motion during a flip. Successful gripping and physical cube orientation require visual verification. Wheel slip affects the estimated boundaries and home pose. A tilted or occluded tag can be missed.
 - For the extra-credit run, measure the reported pose at several launch headings and positions. Place a cube between a pickup site and the return area so the loaded robot has to go around it. Check all four slots in one run, including that the flips leave every cube fully inside the taped return area.

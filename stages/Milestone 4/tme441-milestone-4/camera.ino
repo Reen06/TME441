@@ -124,23 +124,51 @@ void printTagDiagnostics() {
   }
 }
 
-// Read the closest tag face with the specified learned ID. Status 0 means it
-// is absent and status -1 indicates a failed camera request or measurement.
-TagPose rangeAndHeadingToTag(int tag_id) {
+// Read the closest face with tag_id. For pickup, use the middle of the
+// matching faces' combined image bounds for heading. When block_view is set,
+// report the face count and which side contains the most square tag image.
+// Range is to the nearest face. Status 0 means absent and -1 means an error.
+TagPose rangeAndHeadingToTag(int tag_id, BlockView *block_view) {
+  if (block_view) *block_view = {};
   checkStop();
   if (!cam.requestBlocks(tag_id)) return {-1, tag_id, 0.0f, 0.0f};
   TagPose best = {0, tag_id, 0.0f, 0.0f};
   HUSKYLENSResult best_result;
+  float left_edge = INFINITY;
+  float right_edge = -INFINITY;
+  float best_shape_error = INFINITY;
+  float frontal_x = CAMERA_CENTER_X;
   while (cam.available()) {
     const HUSKYLENSResult result = cam.read();
     if (result.ID != tag_id) continue;
     const TagPose pose = measureTag(result);
     if (pose.status < 0) {
       if (best.status == 0) best = pose;
-    } else if (best.status <= 0 || pose.range < best.range) {
+      continue;
+    }
+    if (block_view) {
+      ++block_view->visible_faces;
+      const float width = max(0.0f, static_cast<float>(result.width));
+      const float height = result.height;
+      const float half_width = 0.5f * width;
+      left_edge = min(left_edge, result.xCenter - half_width);
+      right_edge = max(right_edge, result.xCenter + half_width);
+      const float shape_error = fabs(width - height) / max(width, height);
+      if (shape_error < best_shape_error ||
+          (shape_error == best_shape_error && result.xCenter < frontal_x)) {
+        best_shape_error = shape_error;
+        frontal_x = result.xCenter;
+      }
+    }
+    if (best.status <= 0 || pose.range < best.range) {
       best = pose;
       best_result = result;
     }
+  }
+  if (block_view && best.status == 1) {
+    const float center_x = 0.5f * (left_edge + right_edge);
+    best.heading = pixelBearing(center_x) * 180.0f / PI;
+    block_view->preferred_side = frontal_x > center_x ? 1 : -1;
   }
   if (CALIBRATION_MODE && best.status == 1) {
     printTag(best_result);
@@ -148,6 +176,14 @@ TagPose rangeAndHeadingToTag(int tag_id) {
     Serial.print(F(", heading_deg=")); Serial.println(best.heading);
   }
   return best;
+}
+
+// Project the tag face, or a point beyond it, into field coordinates in cm.
+PointCM tagFieldPosition(const TagPose &tag, float beyond_face_cm) {
+  const float heading = robot_theta + tag.heading * PI / 180.0f;
+  const float distance = tag.range + beyond_face_cm;
+  return {robot_x + SENSOR_AHEAD_OF_AXLE_CM * cos(robot_theta) + distance * cos(heading),
+          robot_y + SENSOR_AHEAD_OF_AXLE_CM * sin(robot_theta) + distance * sin(heading)};
 }
 
 // Return the first eligible cube in camera report order while mapping the frame.
@@ -185,20 +221,15 @@ TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
       continue;
     }
 
-    const float heading = robot_theta + pose.heading * PI / 180.0f;
-    const float x = robot_x + SENSOR_AHEAD_OF_AXLE_CM * cos(robot_theta) +
-                    pose.range * cos(heading);
-    const float y = robot_y + SENSOR_AHEAD_OF_AXLE_CM * sin(robot_theta) +
-                    pose.range * sin(heading);
-    const PointCM centre = {x + BLOCK_HALF_WIDTH_CM * cos(heading),
-                            y + BLOCK_HALF_WIDTH_CM * sin(heading)};
+    const PointCM face = tagFieldPosition(pose, 0.0f);
+    const PointCM centre = tagFieldPosition(pose, BLOCK_HALF_WIDTH_CM);
     if (ORGANIZE_BLOCKS && centre.y <= -BLOCK_HALF_WIDTH_CM && insideReturnArea(centre)) {
       forgetBlock(result.ID);
       reserveReturnSlots(centre);
       logVisibleTag(result.ID, pose.range, F("already in return area"));
       continue;
     }
-    if (!insidePlaypen(x, y, -TAG_EDGE_TOLERANCE_CM)) {
+    if (!insidePlaypen(face.x, face.y, -TAG_EDGE_TOLERANCE_CM)) {
       logVisibleTag(result.ID, pose.range, F("estimated outside field"));
       continue;
     }

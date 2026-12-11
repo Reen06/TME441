@@ -18,12 +18,8 @@ const float BOX_STOP_CM = 5.5f;             // Final stop: sensor to box face.
 // Inside this clearance the side tag may disappear or the top tag may dominate.
 const float CAMERA_BLIND_MAX_CM = 17.5f;
 const float CAMERA_BLIND_MARGIN_CM = 3.0f;  // Extra distance when backing out of the band.
-
-// Squaring the box: push it a little so its face turns flat against the robot.
-const float NUDGE_PUSH_CM = 3.0f;      // How far the box is pushed.
-const float BUMPER_LEAD_CM = 0.0f;     // Pushing surface ahead of the sensor face (+).
-const float NUDGE_BACK_CM = 35.0f;     // Back off this far so the camera sees the tag again.
-const int NUDGE_REPEATS = 1;           // Pushes before the final approach.
+const float PICKUP_SIDE_STEP_CM = 5.0f;
+const int MAX_PICKUP_SIDE_STEPS = 16;
 
 const float FINAL_APPROACH_CM = 15.0f;
 const float APPROACH_SPEED_CM_S = 20.0f; // Maximum continuous forward speed.
@@ -33,15 +29,17 @@ const unsigned long RANGE_SAMPLE_INTERVAL_MS = 60UL;
 const unsigned long RANGE_REPORT_INTERVAL_MS = 250UL;
 const float MAX_APPROACH_TRAVEL_CM = 250.0f;  // Maximum encoder-measured wheel travel per tag
 
-// Centre on the selected learned tag ID. If it disappears, check the last
-// bearing and nearby angles. Returns true after three centred readings.
-bool alignToTag(int tag_id) {
+// Aim at tag_id and record the view with the most faces in three consecutive
+// centred frames. Return false on camera, alignment, or movement failure.
+bool alignToBlockCenter(int tag_id, BlockView &centered_view) {
   const unsigned long start_time = millis();
   int centered_readings = 0;
+  centered_view = {};
   int next_reacquire_view = 0;
   float last_heading = robot_theta;
   while (millis() - start_time < ALIGNMENT_TIMEOUT_MS) {
-    const TagPose pose = rangeAndHeadingToTag(tag_id);
+    BlockView view;
+    const TagPose pose = rangeAndHeadingToTag(tag_id, &view);
     if (pose.status < 0) {
       Serial.print(F("ERROR: Camera read or range estimate failed for pickup tag "));
       Serial.println(tag_id);
@@ -49,6 +47,7 @@ bool alignToTag(int tag_id) {
     }
     if (pose.status == 0) {
       centered_readings = 0;
+      centered_view = {};
       if (next_reacquire_view == REACQUIRE_VIEWS) {
         Serial.print(F("ERROR: Lost pickup tag "));
         Serial.println(tag_id);
@@ -67,9 +66,11 @@ bool alignToTag(int tag_id) {
       next_reacquire_view = 0;
       last_heading = robot_theta + pose.heading * PI / 180.0f;
       if (abs(pose.heading) <= HEADING_TOLERANCE_DEG) {
+        if (view.visible_faces > centered_view.visible_faces) centered_view = view;
         if (++centered_readings >= CENTERED_READINGS_REQUIRED) return true;
       } else {
         centered_readings = 0;
+        centered_view = {};
         const float correction = constrain(ALIGNMENT_GAIN * pose.heading,
                                            -MAX_ALIGNMENT_TURN_DEG, MAX_ALIGNMENT_TURN_DEG);
         const float arc_cm = PI * TRACK_WIDTH_CM * correction / 360.0f;
@@ -81,6 +82,64 @@ bool alignToTag(int tag_id) {
   Serial.print(F("ERROR: Alignment timed out for pickup tag "));
   Serial.println(tag_id);
   return false;
+}
+
+// Return whether a pickup sidestep in direction (+1 right, -1 left) fits
+// inside the tape, allowing 1 cm for braking.
+bool roomForPickupSidestep(int direction, float heading_rad) {
+  const float travel_heading = heading_rad - direction * PI / 2.0f;
+  return distanceToEdge(robot_x, robot_y, travel_heading, PICKUP_AXLE_INSET_CM) >=
+      PICKUP_SIDE_STEP_CM + 1.0f;
+}
+
+// Move toward a more frontal view of tag_id until a single face is centred.
+// Try the opposite side once if the chosen direction reaches the tape.
+bool alignToSingleFace(int tag_id) {
+  int direction = 0;
+  bool tried_opposite_side = false;
+  for (int step = 0; step <= MAX_PICKUP_SIDE_STEPS; ++step) {
+    BlockView view;
+    if (!alignToBlockCenter(tag_id, view)) return false;
+    if (view.visible_faces == 1) {
+      Serial.println(F("Pickup: one centred face confirmed."));
+      return true;
+    }
+    if (step == MAX_PICKUP_SIDE_STEPS) break;
+
+    updateOdometry();
+    const float heading = robot_theta;
+    if (direction == 0) direction = view.preferred_side;
+    if (!roomForPickupSidestep(direction, heading)) {
+      direction = -direction;
+      if (tried_opposite_side || !roomForPickupSidestep(direction, heading)) {
+        Serial.println(F("ERROR: No room to line up with one cube face."));
+        return false;
+      }
+      tried_opposite_side = true;
+    }
+
+    Serial.print(F("Pickup: faces visible: ")); Serial.print(view.visible_faces);
+    Serial.print(F(", sidestep [cm, + right]: ")); Serial.println(direction * PICKUP_SIDE_STEP_CM);
+    if (!sidestepRight(direction * PICKUP_SIDE_STEP_CM, heading)) return false;
+  }
+  Serial.println(F("ERROR: Could not centre on just one cube face."));
+  return false;
+}
+
+// Check tag_id while stopped before pickup. Report the view and measured pose
+// of the first reading that needs realignment, or the last single-face view.
+// Return false if the camera request or range estimate fails.
+bool readGrabView(int tag_id, BlockView &view, TagPose &pose) {
+  for (int reading = 0; reading < CENTERED_READINGS_REQUIRED; ++reading) {
+    pose = rangeAndHeadingToTag(tag_id, &view);
+    if (pose.status < 0) {
+      Serial.println(F("ERROR: Camera could not verify the tag before lowering the claw."));
+      return false;
+    }
+    if (view.visible_faces != 1) return true;
+    if (reading + 1 < CENTERED_READINGS_REQUIRED) odometryDelay(ALIGNMENT_SETTLE_MS);
+  }
+  return true;
 }
 
 // Drive toward an aligned block until the sonar reads stop_cm. Limit wheel
@@ -185,38 +244,25 @@ bool approachBox(float stop_cm) {
   return approachBox(stop_cm, MAX_APPROACH_TRAVEL_CM, true);
 }
 
-// Return the backing distance in cm with 1 cm reserved for braking.
-float backingRoomCM() {
-  updateOdometry();
-  const float room = distanceToEdge(robot_x, robot_y, robot_theta + PI, PICKUP_AXLE_INSET_CM);
+// Return the distance in cm the axle at (x, y) can back up from heading_rad,
+// with 1 cm reserved for braking.
+float backingRoomFrom(float x, float y, float heading_rad) {
+  const float room = distanceToEdge(x, y, heading_rad + PI, PICKUP_AXLE_INSET_CM);
   return max(0.0f, room - 1.0f);
 }
 
-// Approach the selected learned tag ID and square the box with the bumper
-// where there is space. Returns true at pickup clearance after alignment.
+// Line up with one face of the selected cube and approach to pickup clearance.
+// Return false if the tag alignment or the ultrasonic approach fails.
 bool driveToBox(int tag_id) {
   const float clearance = ultrasonicRangeCM();
   if (clearance > 0.0f && clearance <= CAMERA_BLIND_MAX_CM) {
     const float desired = CAMERA_BLIND_MAX_CM + CAMERA_BLIND_MARGIN_CM - clearance;
-    const float room = backingRoomCM();
+    updateOdometry();
+    const float room = backingRoomFrom(robot_x, robot_y, robot_theta);
     const float backoff = min(desired, room);
     if (backoff >= 1.0f && !driveDistance(-backoff)) return false;
   }
 
-  if (!alignToTag(tag_id) || !approachBox(BOX_STOP_CM)) return false;
-  for (int nudge = 0; nudge < NUDGE_REPEATS; nudge++) {
-    const float contact = SENSOR_AHEAD_OF_AXLE_CM + BOX_STOP_CM;
-    const float room = distanceToEdge(robot_x, robot_y, robot_theta, BLOCK_HALF_WIDTH_CM);
-    const float push = BOX_STOP_CM - BUMPER_LEAD_CM + NUDGE_PUSH_CM;
-    const float minimum_backoff = CAMERA_BLIND_MAX_CM + CAMERA_BLIND_MARGIN_CM;
-    if (room < contact + BLOCK_HALF_WIDTH_CM + NUDGE_PUSH_CM ||
-        backingRoomCM() + push < minimum_backoff) break;
-    Serial.println(F("Nudging the box square."));
-    if (!driveDistance(push)) return false;
-    const float room_after_push = backingRoomCM();
-    const float backoff = min(NUDGE_BACK_CM, room_after_push);
-    if (backoff < minimum_backoff || !driveDistance(-backoff) ||
-        !alignToTag(tag_id) || !approachBox(BOX_STOP_CM)) return false;
-  }
-  return true;
+  Serial.print(F("Centering on cube tag ")); Serial.println(tag_id);
+  return alignToSingleFace(tag_id) && approachBox(BOX_STOP_CM);
 }

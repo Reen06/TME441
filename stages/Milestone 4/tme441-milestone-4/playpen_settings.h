@@ -6,7 +6,6 @@ const bool LOCALIZE_AT_START = true;
 
 // Floor coordinates are in cm. Home is (0, 0) facing +X in every mode.
 const float PLAYPEN_SIZE_CM = 150.0f;
-const int MIN_BLOCKS = 2;
 const int MAX_BLOCKS = 4;
 
 // Measure the farthest point of the robot with the claw homed and tune these
@@ -39,6 +38,7 @@ const float CAMERA_LEFT_OF_AXLE_CM = 0.0f;
 const float CAMERA_YAW_DEG = 0.0f;  // Positive when the camera points left.
 
 // Four slot centres in the 60 by 30 cm area between home and Tag 3.
+// Each centre marks the midpoint of the planned final push.
 const float RETURN_X_MIN_CM = 45.0f;
 const float RETURN_X_MAX_CM = 105.0f;
 const float RETURN_Y_MIN_CM = -30.0f;
@@ -47,4 +47,3 @@ const PointCM RETURN_SLOTS[MAX_BLOCKS] = {
 };
 const float CARRY_BLOCK_FORWARD_CM = 20.0f;  // Axle to the lowered cube's centre.
 const float CARRY_SWEEP_RADIUS_CM = 27.0f;  // Farthest point from axle with cube held.
-const float CARRY_SELF_ECHO_CM = 13.0f;  // Maximum sonar echo from the held cube.

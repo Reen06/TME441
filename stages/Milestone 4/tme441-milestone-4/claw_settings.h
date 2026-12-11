@@ -31,6 +31,8 @@ float FLIP_ASSY_TIME = 0.5f;      // [s]   how long the assembly takes
 const int FLIPS_PER_DROP = 2;
 const float FLIP_CUBE_FORWARD_CM = 2.0f;  // Estimated outward travel of the cube per flip.
 const float FLIP_REAPPROACH_BACK_CM = 30.0f;  // Extra backup before ranging the cube for the next flip.
+const float FLIP_FINAL_PUSH_CM = 11.0f;  // Forward travel with the claw after the final flip.
+const float FLIP_FINAL_BACK_CM = 7.5f;   // Reverse travel before raising the claw.
 
 // ---------------- Directions ----------------
 // Change to the opposite value if a motor moves the wrong way, then re-zero.
@@ -38,7 +40,7 @@ const bool ARM_INVERTED = false;
 const bool ASSY_INVERTED = true;
 
 // ---------------- Speeds ----------------
-const float FLIP_BACK_SPEED_CM_S = 5.0f;        // Wheel speed while backing up during the flip.
+const float FLIP_BACK_SPEED_CM_S = 5.0f;        // Wheel speed for backing and the final push.
 const unsigned long FLIP_BACK_TIMEOUT_MS = 3000UL;  // Give up backing after this long (stuck wheels).
 const float ARM_OPEN_SPEED_PERCENT_S = 50.0f;   // Arm going up.
 const float ARM_CLOSE_SPEED_PERCENT_S = 50.0f;  // Arm coming down; too fast skips gear teeth.
@@ -55,6 +57,9 @@ const float SYNC_RAMP = 0.15f;                  // Sync and flip: share of the t
 const float GRAB_BACK_CM = 16.0f;        // Back up this far before turning.
 const float GRAB_SHIFT_RIGHT_CM = 7.5f;  // Claw is this far left of the camera, so sidestep right.
 const float GRAB_FORWARD_CM = 0.5f;      // + = end closer to the box, - = further.
+const float GRAB_TWO_FACE_SHIFT_RIGHT_CM = 16.0f;  // Rightward move when two faces appear after backing up.
+const float GRAB_VIEW_RETRY_STEP_CM = 5.0f;  // Change of camera viewpoint before retrying claw alignment.
+const int MAX_GRAB_VIEW_ATTEMPTS = 6;
 
 // ---------------- Wiring and hardware ----------------
 const int ARM_SERVO_PIN = 6;

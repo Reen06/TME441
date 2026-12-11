@@ -119,10 +119,6 @@ bool moveWheels(float distance_l_cm, float distance_r_cm, float max_speed_cm_s) 
       Serial.println(F("ERROR: Search reached the playpen clearance limit."));
       return false;
     }
-    if (carry_guard_active && carryingObstacleDetected()) {
-      stopDriving();
-      return false;
-    }
     if (home_guard_active && distance_l_cm > 0.0f && distance_r_cm > 0.0f &&
         now_ms - last_home_range_ms >= 60UL) {
       last_home_range_ms = now_ms;
@@ -214,6 +210,13 @@ bool moveWheels(float distance_l_cm, float distance_r_cm, float max_speed_cm_s) 
 // Same distance for both wheels: positive = forward, negative = backward.
 bool driveDistance(float distance_cm) {
   return moveWheels(distance_cm, distance_cm, DRIVE_SPEED_CM_S);
+}
+
+// Move right_cm sideways from heading_rad and return to that heading.
+// A negative distance shifts left. Return false on any movement failure.
+bool sidestepRight(float right_cm, float heading_rad) {
+  return faceHeading(heading_rad - PI / 2.0f) &&
+      driveDistance(right_cm) && faceHeading(heading_rad);
 }
 
 // --- Turn in place ---

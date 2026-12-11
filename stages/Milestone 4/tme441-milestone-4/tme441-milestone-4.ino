@@ -35,6 +35,11 @@ struct TagPose {
   float heading;  // [deg] Heading relative to camera (+ = CCW)
 };
 
+struct BlockView {
+  int visible_faces;  // Matching, valid tag detections in one camera frame.
+  int preferred_side; // +1 right, -1 left toward the most frontal face.
+};
+
 enum SearchResult { SEARCH_CLEAR, SEARCH_FOUND, SEARCH_BLOCKED, SEARCH_FAULT };
 
 // The closest edge, expressed as its outward heading [rad] and distance [cm].
@@ -45,8 +50,9 @@ struct DropRoute {
 
 // Explicit declarations avoid Arduino's automatic struct-prototype issue.
 TagPose measureTag(const HUSKYLENSResult &result);
-TagPose rangeAndHeadingToTag(int tag_id);
+TagPose rangeAndHeadingToTag(int tag_id, BlockView *block_view = nullptr);
 TagPose findPlaypenTag(const int *removed_ids, int removed_count);
+PointCM tagFieldPosition(const TagPose &tag, float beyond_face_cm);
 bool initTagCamera();
 void printTagDiagnostics();
 void logVisibleTag(int id, float range_cm, const __FlashStringHelper *status);
@@ -57,9 +63,11 @@ SearchResult searchStation(float x, float y, const int *removed_ids, int removed
 DropRoute nearestEdge(float x, float y);
 bool runPlaypen();
 bool driveToBox(int tag_id);
+bool readGrabView(int tag_id, BlockView &view, TagPose &pose);
 bool approachBox(float stop_cm, float max_travel_cm, bool keep_inside_playpen);
 void stopDriving();
 bool driveDistance(float distance_cm);
+bool sidestepRight(float right_cm, float heading_rad);
 bool rotateCCW(float angle_degrees);
 void initRangeSensor();
 float ultrasonicRangeCM();
@@ -80,7 +88,7 @@ bool moveWheels(float distance_l_cm, float distance_r_cm, float max_speed_cm_s);
 void initClaw();
 void clawCalibration();
 void clawHome();
-bool moveToGrabPosition();
+bool moveToGrabPosition(int tag_id);
 void pickUp();
 void drop();
 bool flipDroppedBlock(bool keep_inside_playpen = true);
@@ -97,14 +105,12 @@ void reserveReturnSlots(PointCM centre);
 void rememberBlock(int id, float x, float y, float range_cm);
 void forgetBlock(int id);
 bool deliverToReturnArea(const int *removed_ids, int removed_count);
-bool carryingObstacleDetected();
 
 extern float robot_x;
 extern float robot_y;
 extern float robot_theta;
 bool search_boundary_active = false;
 int carried_tag_id = 0;
-bool carry_guard_active = false;
 
 /* Stop from the Serial Monitor: send anything (for example "stop") while the
 *  program is running. The wheels brake at once, the claw stops where it is,
@@ -118,7 +124,6 @@ void checkStop() {
   if (!program_running || !Serial.available()) return;
   program_running = false;
   search_boundary_active = false;
-  carry_guard_active = false;
   motorHalt(LMOTOR);
   motorHalt(RMOTOR);
   saveClaw();                    // Remember where the claw stopped.

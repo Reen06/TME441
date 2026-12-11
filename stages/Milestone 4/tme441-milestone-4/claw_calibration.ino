@@ -29,7 +29,7 @@ void printClawHelp() {
   Serial.println(F("FLIP"));
   Serial.println(F("  flip             go to the flip start, then flip (WHEELS BACK UP)"));
   Serial.println(F("  flip start       go to the flip start only"));
-  Serial.println(F("  flip test        pickup, drop, and run delivery flips (WHEELS MOVE)"));
+  Serial.println(F("  flip test        pickup, drop, then flip twice and push (WHEELS MOVE)"));
   Serial.println(F("SET (until restart; edit claw_settings.h to keep)"));
   Serial.println(F("  flip arm start 30    flip arm end 0    flip arm time 2"));
   Serial.println(F("  flip assy start 0    flip assy end 0.5 flip assy time 2"));

@@ -2,14 +2,12 @@
 
 const int CARRY_GRID_SIDE = 11;
 const int CARRY_GRID_COUNT = CARRY_GRID_SIDE * CARRY_GRID_SIDE;
-const int MAX_SONAR_OBSTACLES = 6;
 const float MAPPED_BLOCK_RADIUS_CM = 9.0f;  // Cube footprint plus position error.
 const float CARRY_LANE_Y_CM = 33.0f;
 const float CARRY_LEG_CM = 10.0f;
 const float CARRY_SPEED_CM_S = 8.0f;
 const float CARRY_POSITION_TOL_CM = 0.8f;
 const float CARRY_HEADING_TOL_DEG = 1.0f;
-const float CARRY_STOP_ECHO_CM = 27.0f;
 const float FLIPPED_BLOCK_REACH_CM = CARRY_BLOCK_FORWARD_CM + FLIPS_PER_DROP * FLIP_CUBE_FORWARD_CM;
 const int MAX_CARRY_LEGS = 55;
 const unsigned long CARRY_SETTLE_MS = 150UL;
@@ -25,11 +23,7 @@ enum CarryResult { CARRY_ARRIVED, CARRY_BLOCKED, CARRY_FAULT };
 CarryResult moveToReturnLane(PointCM lane, const int *removed_ids, int removed_count);
 
 MappedBlock mapped_blocks[MAX_BLOCKS] = {};
-PointCM sonar_obstacles[MAX_SONAR_OBSTACLES];
-int sonar_obstacle_count = 0;
-int next_sonar_obstacle = 0;
 bool used_return_slots[MAX_BLOCKS] = {};
-bool carry_sonar_blocked = false;
 
 // Store the estimated centre (x, y) in cm for a block's learned ID. Keep the
 // closest view because the apparent tag size is a better range cue up close.
@@ -75,28 +69,6 @@ void reserveReturnSlots(PointCM centre) {
   }
 }
 
-// Check the forward sonar during a carry. Add an in-field echo beyond the
-// held cube to the map and request a stop if the echo is within braking range.
-bool carryingObstacleDetected() {
-  const float clearance = ultrasonicRangeCM();
-  if (clearance <= CARRY_SELF_ECHO_CM || clearance > CARRY_STOP_ECHO_CM) return false;
-
-  const PointCM echo = sonarEchoPosition(clearance);
-  if (!insidePlaypen(echo.x, echo.y, 0.0f)) return false;
-  bool mapped = false;
-  for (int i = 0; i < sonar_obstacle_count; ++i) {
-    if (pointDistance(echo, sonar_obstacles[i]) <= MAPPED_BLOCK_RADIUS_CM) mapped = true;
-  }
-  if (!mapped) {
-    sonar_obstacles[next_sonar_obstacle] = echo;
-    next_sonar_obstacle = (next_sonar_obstacle + 1) % MAX_SONAR_OBSTACLES;
-    if (sonar_obstacle_count < MAX_SONAR_OBSTACLES) ++sonar_obstacle_count;
-  }
-  carry_sonar_blocked = true;
-  Serial.print(F("Carry path blocked by sonar [cm]: ")); Serial.println(clearance);
-  return true;
-}
-
 // Return true if a cube centred at obstacle intersects the swept loaded
 // footprint while the axle turns or travels along the segment a to b.
 bool blocksSegment(PointCM a, PointCM b, PointCM obstacle) {
@@ -118,9 +90,6 @@ bool blocksSegment(PointCM a, PointCM b, PointCM obstacle) {
 bool carrySegmentClear(PointCM a, PointCM b) {
   for (const MappedBlock &block : mapped_blocks) {
     if (block.id != 0 && blocksSegment(a, b, block.centre)) return false;
-  }
-  for (int i = 0; i < sonar_obstacle_count; ++i) {
-    if (blocksSegment(a, b, sonar_obstacles[i])) return false;
   }
   return true;
 }
@@ -189,16 +158,6 @@ bool planCarryWaypoint(PointCM start, PointCM goal, PointCM &next) {
   return false;
 }
 
-// Drive distance_cm straight ahead while watching the forward sonar.
-// Return false on an obstacle stop or any other movement fault.
-bool advanceWithBlock(float distance_cm) {
-  carry_sonar_blocked = false;
-  carry_guard_active = true;
-  const bool ok = moveWheels(distance_cm, distance_cm, CARRY_SPEED_CM_S);
-  carry_guard_active = false;
-  return ok;
-}
-
 // Plan short carrying legs to lane, refreshing the map of remaining blocks
 // en route. Report arrival, an obstructed route, or a camera/motion fault.
 CarryResult moveToReturnLane(PointCM lane, const int *removed_ids, int removed_count) {
@@ -218,11 +177,7 @@ CarryResult moveToReturnLane(PointCM lane, const int *removed_ids, int removed_c
     const float distance = min(CARRY_LEG_CM, pointDistance(current, next));
     const PointCM end = {current.x + distance * cos(robot_theta), current.y + distance * sin(robot_theta)};
     if (!carrySegmentClear(current, end)) continue;
-    if (!advanceWithBlock(distance)) {
-      if (!carry_sonar_blocked) return CARRY_FAULT;
-      const float moved = pointDistance({robot_x, robot_y}, current);
-      if (moved > 0.5f && !driveDistance(-moved)) return CARRY_FAULT;
-    }
+    if (!moveWheels(distance, distance, CARRY_SPEED_CM_S)) return CARRY_FAULT;
   }
   return CARRY_BLOCKED;
 }
@@ -238,25 +193,26 @@ bool blocksReturnLane(PointCM release, PointCM obstacle) {
       obstacle.y < CARRY_LANE_Y_CM + SEARCH_FOOTPRINT_CM + MAPPED_BLOCK_RADIUS_CM;
 }
 
-// Return whether all remaining mapped cubes and sonar obstacles clear release's lane.
+// Return whether the mapped cubes clear the lane to release.
 bool returnLaneClear(PointCM release) {
   for (const MappedBlock &block : mapped_blocks) {
     if (block.id != 0 && blocksReturnLane(release, block.centre)) return false;
   }
-  for (int i = 0; i < sonar_obstacle_count; ++i) {
-    if (blocksReturnLane(release, sonar_obstacles[i])) return false;
-  }
   return true;
 }
 
-// With the robot at the release pose, check that the predicted flipped cube
-// stays fully within the return area even if it lands on a diagonal.
+// Check the predicted cube position at release's heading after the flips
+// and at the farthest point it could reach during the final push.
 bool blockFitsReturnArea() {
-  const float x = robot_x + FLIPPED_BLOCK_REACH_CM * cos(robot_theta) - GRAB_SHIFT_RIGHT_CM * sin(robot_theta);
-  const float y = robot_y + FLIPPED_BLOCK_REACH_CM * sin(robot_theta) + GRAB_SHIFT_RIGHT_CM * cos(robot_theta);
+  const float heading_x = cos(robot_theta);
+  const float heading_y = sin(robot_theta);
+  const float x = robot_x + FLIPPED_BLOCK_REACH_CM * heading_x - GRAB_SHIFT_RIGHT_CM * heading_y;
+  const float y = robot_y + FLIPPED_BLOCK_REACH_CM * heading_y + GRAB_SHIFT_RIGHT_CM * heading_x;
+  const float pushed_x = x + FLIP_FINAL_PUSH_CM * heading_x;
+  const float pushed_y = y + FLIP_FINAL_PUSH_CM * heading_y;
   const float radius = sqrt(2.0f) * BLOCK_HALF_WIDTH_CM;
-  return x - radius >= RETURN_X_MIN_CM && x + radius <= RETURN_X_MAX_CM &&
-      y - radius >= RETURN_Y_MIN_CM && y + radius <= 0.0f;
+  return min(x, pushed_x) - radius >= RETURN_X_MIN_CM && max(x, pushed_x) + radius <= RETURN_X_MAX_CM &&
+      min(y, pushed_y) - radius >= RETURN_Y_MIN_CM && max(y, pushed_y) + radius <= 0.0f;
 }
 
 // Deliver the held block into an unused slot and flip it there. Consult the
@@ -273,8 +229,9 @@ bool deliverToReturnArea(const int *removed_ids, int removed_count) {
     Serial.print(F("Carry: trying drop slot ")); Serial.println(slot + 1);
 
     const PointCM target = RETURN_SLOTS[slot];
-    // When facing south, the left-mounted claw is on the field's +X side.
-    const PointCM release = {target.x - GRAB_SHIFT_RIGHT_CM, target.y + FLIPPED_BLOCK_REACH_CM};
+    // Account for the claw offset and centre the planned push on the slot.
+    const PointCM release = {target.x - GRAB_SHIFT_RIGHT_CM,
+                             target.y + FLIPPED_BLOCK_REACH_CM + 0.5f * FLIP_FINAL_PUSH_CM};
     const PointCM lane = {release.x, CARRY_LANE_Y_CM};
     if (!returnLaneClear(release)) {
       Serial.println(F("Carry: drop lane blocked by a mapped obstacle."));
@@ -309,11 +266,7 @@ bool deliverToReturnArea(const int *removed_ids, int removed_count) {
     const float lane_y = robot_y;
     const float travel = (lane_y - release.y) / -sin(robot_theta);
     if (travel <= 0.0f || release.y <= 0.0f) return false;
-    if (!advanceWithBlock(travel)) {
-      const float backing = (lane_y - robot_y) / -sin(robot_theta);
-      if (!carry_sonar_blocked || !driveDistance(-backing)) return false;
-      continue;
-    }
+    if (!moveWheels(travel, travel, CARRY_SPEED_CM_S)) return false;
     if (!blockFitsReturnArea()) {
       Serial.println(F("Predicted block placement crosses the return-area tape."));
       if (!driveDistance(-travel)) return false;

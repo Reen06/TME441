@@ -32,7 +32,7 @@
  *   flipBlock()           tip the box over: go to the flip start, then syncMove to the end
  *   flipDroppedBlock()    back up and run the configured flips after drop()
  *   flipTest()            pickUp -> drop -> flipDroppedBlock
- *   moveToGrabPosition()  sidestep from "centred on the box" to "claw over the box"
+ *   moveToGrabPosition()  sidestep, check the selected tag, then lower the claw
  */
 
 // Remembered across power-off: where each motor is right now.
@@ -272,13 +272,6 @@ bool flipBlock() {
   return back_ok;
 }
 
-// Move right_cm sideways relative to heading_rad, then face that heading again.
-// Negative distances shift left. Return false if a movement fails.
-bool shiftForFlip(float right_cm, float heading_rad) {
-  return faceHeading(heading_rad - PI / 2.0f) &&
-      driveDistance(right_cm) && faceHeading(heading_rad);
-}
-
 // Retreat, centre the sensor on the cube, and approach to the estimated
 // first-flip clearance. Restore the claw offset before running the next flip.
 // Apply the field boundary only when starting from a localized field pose.
@@ -286,7 +279,7 @@ bool lineUpNextFlip(float heading_rad, bool keep_inside_playpen) {
   clawHome();
   Serial.print(F("Flip: backing up [cm]: ")); Serial.println(FLIP_REAPPROACH_BACK_CM);
   if (!faceHeading(heading_rad) || !driveDistance(-FLIP_REAPPROACH_BACK_CM) ||
-      !shiftForFlip(-GRAB_SHIFT_RIGHT_CM, heading_rad)) return false;
+      !sidestepRight(-GRAB_SHIFT_RIGHT_CM, heading_rad)) return false;
 
   const float stop_cm = CARRY_BLOCK_FORWARD_CM + FLIP_STEP_BACK_CM -
                         SENSOR_AHEAD_OF_AXLE_CM - BLOCK_HALF_WIDTH_CM;
@@ -294,11 +287,12 @@ bool lineUpNextFlip(float heading_rad, bool keep_inside_playpen) {
                               FLIP_CUBE_FORWARD_CM + BLOCK_HALF_WIDTH_CM;
   Serial.print(F("Flip: ultrasonic approach target [cm]: ")); Serial.println(stop_cm);
   return approachBox(stop_cm, max_travel_cm, keep_inside_playpen) &&
-      shiftForFlip(GRAB_SHIFT_RIGHT_CM, heading_rad);
+      sidestepRight(GRAB_SHIFT_RIGHT_CM, heading_rad);
 }
 
-// Back away from a released block and tip it FLIPS_PER_DROP times. Reacquire
-// the cube with sonar between flips. Return false if a movement fails.
+// Tip a released block FLIPS_PER_DROP times and reacquire it between flips.
+// Push and back away with the claw in its final flip position. Return false
+// if a movement fails.
 bool flipDroppedBlock(bool keep_inside_playpen) {
   if (!driveDistance(-FLIP_STEP_BACK_CM)) return false;
   if (FLIP_STEP_TURN_DEG != 0.0f && !rotateCCW(FLIP_STEP_TURN_DEG)) return false;
@@ -313,7 +307,13 @@ bool flipDroppedBlock(bool keep_inside_playpen) {
     Serial.print(F(" of ")); Serial.println(FLIPS_PER_DROP);
     if (!flipBlock()) return false;
   }
-  return true;
+
+  const float push = FLIP_FINAL_PUSH_CM;
+  const float back = FLIP_FINAL_BACK_CM;
+  Serial.print(F("Flip: final claw push [cm]: ")); Serial.println(push);
+  Serial.print(F("Flip: backup [cm]: ")); Serial.println(back);
+  return moveWheels(push, push, FLIP_BACK_SPEED_CM_S) &&
+      moveWheels(-back, -back, FLIP_BACK_SPEED_CM_S);
 }
 
 // Pick up the box from the grab position, drop it, then run the normal
@@ -340,18 +340,69 @@ void clawHome() {
 }
 
 // --- Programs ---
+// Move 16 cm right from the backed-up view, then turn toward the measured
+// cube position. Return false if the sidestep or turn fails.
+bool moveRightTowardGrabView(const TagPose &pose) {
+  updateOdometry();
+  const PointCM target = tagFieldPosition(pose, BLOCK_HALF_WIDTH_CM);
+  const float right_heading = robot_theta - PI / 2.0f;
+  const float room = distanceToEdge(robot_x, robot_y, right_heading, PICKUP_AXLE_INSET_CM);
+  if (room < GRAB_TWO_FACE_SHIFT_RIGHT_CM + 1.0f) {
+    Serial.println(F("ERROR: No room for the rightward pickup adjustment."));
+    return false;
+  }
+
+  Serial.print(F("Pickup: multiple faces after backup, moving right [cm]: "));
+  Serial.println(GRAB_TWO_FACE_SHIFT_RIGHT_CM);
+  if (!faceHeading(right_heading) || !driveDistance(GRAB_TWO_FACE_SHIFT_RIGHT_CM)) return false;
+  updateOdometry();
+  return faceHeading(atan2(target.y - robot_y, target.x - robot_x));
+}
+
 /*
  * Start: robot centred on the box at the BOX_STOP_CM ultrasonic clearance.
- * End: same heading, shifted so the claw is over
- * the box. Path: back up, turn 90 right, sidestep, turn 90 left, lower the
- * assembly with the arm still open, then drive in. Return false if a move fails.
+ * Check tag_id after backing up and again after aligning the claw. If the
+ * view needs adjustment, reposition and reapproach the same cube.
+ * Return false if a move or camera check fails or the retries are exhausted.
  */
-bool moveToGrabPosition() {
+bool moveToGrabPosition(int tag_id) {
   clawHome();
-  if (!(driveDistance(-GRAB_BACK_CM) && rotateCCW(-90.0f) &&
-        driveDistance(GRAB_SHIFT_RIGHT_CM) && rotateCCW(90.0f))) return false;
-  assyDown();  // Down before reaching the box, so it arrives at grab height.
-  return driveDistance(GRAB_BACK_CM + GRAB_FORWARD_CM);
+  for (int attempt = 0; attempt < MAX_GRAB_VIEW_ATTEMPTS; ++attempt) {
+    const float heading = robot_theta;
+    if (!driveDistance(-GRAB_BACK_CM)) return false;
+
+    BlockView view;
+    TagPose pose;
+    if (!readGrabView(tag_id, view, pose)) return false;
+    if (view.visible_faces != 1) {
+      if (attempt + 1 == MAX_GRAB_VIEW_ATTEMPTS) break;
+      if (view.visible_faces > 1 && !moveRightTowardGrabView(pose)) return false;
+      if (!driveToBox(tag_id)) return false;
+      continue;
+    }
+
+    if (!sidestepRight(GRAB_SHIFT_RIGHT_CM, heading) || !readGrabView(tag_id, view, pose)) return false;
+    if (view.visible_faces == 1) {
+      Serial.println(F("Pickup: one face confirmed before lowering claw."));
+      assyDown();
+      return driveDistance(GRAB_BACK_CM + GRAB_FORWARD_CM);
+    }
+    if (attempt + 1 == MAX_GRAB_VIEW_ATTEMPTS) break;
+
+    // Undo the claw offset and move the camera toward the more frontal tag.
+    const float shift = view.preferred_side * GRAB_VIEW_RETRY_STEP_CM - GRAB_SHIFT_RIGHT_CM;
+    const float shift_heading = heading + (shift < 0.0f ? PI / 2.0f : -PI / 2.0f);
+    updateOdometry();
+    if (distanceToEdge(robot_x, robot_y, shift_heading, PICKUP_AXLE_INSET_CM) < fabs(shift) + 1.0f) {
+      Serial.println(F("ERROR: No room to adjust the claw view before pickup."));
+      return false;
+    }
+    Serial.print(F("Pickup: adjusting before lowering, faces visible: "));
+    Serial.println(view.visible_faces);
+    if (!sidestepRight(shift, heading) || !driveToBox(tag_id)) return false;
+  }
+  Serial.println(F("ERROR: Could not verify one face before lowering the claw."));
+  return false;
 }
 
 // Pick the box up. The robot must already be in the grab position.

@@ -129,11 +129,14 @@ bool reenterSearchArea() {
   return insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM);
 }
 
-// Pick up the selected tag and deliver it to the closest edge or return area.
-// Returns false if a drive, flip, or re-entry step fails.
+// Use the selected tag's cube centre as a pickup waypoint, then deliver and
+// flip the cube. Return false if the pickup, delivery, or flips fail.
 bool removeBlock(const TagPose &tag, const int *removed_ids, int removed_count) {
+  const PointCM waypoint = tagFieldPosition(tag, BLOCK_HALF_WIDTH_CM);
+  Serial.print(F("Pickup waypoint [cm]: X=")); Serial.print(waypoint.x);
+  Serial.print(F(", Y=")); Serial.println(waypoint.y);
   Serial.print(F("Picking up tag ")); Serial.println(tag.id);
-  const float pickup_heading = robot_theta + tag.heading * PI / 180.0f;
+  const float pickup_heading = atan2(waypoint.y - robot_y, waypoint.x - robot_x);
   if (!faceHeading(pickup_heading)) return false;
 
   // Gather nearby obstacle positions before the first carry when there is
@@ -153,7 +156,7 @@ bool removeBlock(const TagPose &tag, const int *removed_ids, int removed_count) 
     }
   }
   if (!driveToBox(tag.id)) return false;
-  if (!moveToGrabPosition()) {
+  if (!moveToGrabPosition(tag.id)) {
     Serial.println(F("ERROR: Could not line up the claw after reaching the block."));
     return false;
   }
@@ -177,67 +180,115 @@ bool removeBlock(const TagPose &tag, const int *removed_ids, int removed_count) 
     if (!flipDroppedBlock()) return false;
   }
   clawHome();
-  return reenterSearchArea();
+  return true;
 }
 
-// Search a serpentine grid, restarting coverage after each removal. Return
-// to the origin once four blocks are removed or the whole grid is clear.
-// Returns true if two to four blocks were removed and the home move succeeds.
-bool runPlaypen() {
-  int removed_ids[MAX_BLOCKS] = {};
+// Return the search station closest to the current position.
+int nearestSearchStation() {
+  int nearest = 0;
+  float closest_distance = INFINITY;
+  for (int station = 0; station < SEARCH_STATIONS; ++station) {
+    const PointCM point = stationPoint(station);
+    const float distance = hypot(point.x - robot_x, point.y - robot_y);
+    if (distance < closest_distance) {
+      nearest = station;
+      closest_distance = distance;
+    }
+  }
+  return nearest;
+}
+
+// Look from other positions after an empty in-place scan. Restart at the
+// nearest station and stop as soon as a new cube is detected.
+SearchResult searchAdditionalPositions(const int *removed_ids, int removed_count,
+                                      TagPose &tag, PointCM &last_scan) {
   bool visited[SEARCH_STATIONS] = {};
-  int removed_count = 0;
   int remaining = SEARCH_STATIONS;
   int blocked_in_a_row = 0;
-  int station = 0;
-  PointCM last_scan = {-PLAYPEN_SIZE_CM, -PLAYPEN_SIZE_CM};
+  int station = nearestSearchStation();
 
-  while (remaining > 0 && removed_count < MAX_BLOCKS) {
+  while (remaining > 0) {
     if (!visited[station]) {
       const PointCM point = stationPoint(station);
-      Serial.print(F("Search waypoint: ")); Serial.println(station + 1);
+      Serial.print(F("Search position: ")); Serial.println(station + 1);
 
-      TagPose tag = {};
       const SearchResult result = searchStation(point.x, point.y, removed_ids, removed_count,
                                                 tag, last_scan);
       search_boundary_active = false;
-      if (result == SEARCH_FAULT) {
-        Serial.println(F("ERROR: Search movement or camera request failed."));
-        return false;
-      }
-      if (result == SEARCH_FOUND) {
-        if (!removeBlock(tag, removed_ids, removed_count)) {
-          Serial.println(F("ERROR: Block removal interrupted."));
-          return false;
-        }
-        removed_ids[removed_count++] = tag.id;
-        Serial.print(F("Blocks removed: ")); Serial.println(removed_count);
-        for (int i = 0; i < SEARCH_STATIONS; ++i) visited[i] = false;
-        remaining = SEARCH_STATIONS;
-        blocked_in_a_row = 0;
-        last_scan = {-PLAYPEN_SIZE_CM, -PLAYPEN_SIZE_CM};
-        continue;
-      }
+      if (result == SEARCH_FAULT || result == SEARCH_FOUND) return result;
       if (result == SEARCH_CLEAR) {
         visited[station] = true;
         --remaining;
         blocked_in_a_row = 0;
       } else if (!insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM)) {
         Serial.println(F("ERROR: Robot could not enter the search area."));
-        return false;
+        return SEARCH_BLOCKED;
       } else {
         ++blocked_in_a_row;
       }
       if (remaining > 0 && blocked_in_a_row >= remaining) {
-        Serial.println(F("ERROR: Remaining search waypoints are blocked."));
-        return false;
+        Serial.println(F("ERROR: Remaining search positions are blocked."));
+        return SEARCH_BLOCKED;
       }
     }
     station = (station + 1) % SEARCH_STATIONS;
   }
+  return SEARCH_CLEAR;
+}
 
-  const bool home = returnToStart();
-  if (removed_count < MIN_BLOCKS) Serial.println(F("Fewer than two blocks were found."));
-  if (!home) Serial.println(F("ERROR: Could not return to the starting pose."));
-  return home && removed_count >= MIN_BLOCKS;
+// Search from the launch or post-delivery pose before moving to any other
+// viewing position. Regain turning clearance after a drop near the tape.
+SearchResult findNextBlock(const int *removed_ids, int removed_count, TagPose &tag) {
+  updateOdometry();
+  if (removed_count > 0 && !insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM) &&
+      !reenterSearchArea()) {
+    Serial.println(F("ERROR: Could not regain turning clearance after delivery."));
+    return SEARCH_FAULT;
+  }
+
+  Serial.println(F("Searching from current position."));
+  PointCM last_scan = {-PLAYPEN_SIZE_CM, -PLAYPEN_SIZE_CM};
+  search_boundary_active = insidePlaypen(robot_x, robot_y, SEARCH_FOOTPRINT_CM);
+  if (search_boundary_active || LOCALIZE_AT_START) {
+    const SearchResult result = scanForBlocks(removed_ids, removed_count, tag, false, last_scan);
+    search_boundary_active = false;
+    if (result != SEARCH_CLEAR) return result;
+  } else {
+    // At a fixed corner start, inspect the direction the robot already faces.
+    tag = findPlaypenTag(removed_ids, removed_count);
+    if (tag.status < 0) return SEARCH_FAULT;
+    if (tag.status > 0) return SEARCH_FOUND;
+  }
+
+  Serial.println(F("No cube visible. Checking other search positions."));
+  return searchAdditionalPositions(removed_ids, removed_count, tag, last_scan);
+}
+
+// Find and deliver four distinct cubes. Count each after both flips and the
+// final push, then return to (0, 0). Return false on a search or delivery failure.
+bool runPlaypen() {
+  int removed_ids[MAX_BLOCKS] = {};
+  for (int removed_count = 0; removed_count < MAX_BLOCKS; ++removed_count) {
+    TagPose tag = {};
+    const SearchResult result = findNextBlock(removed_ids, removed_count, tag);
+    if (result == SEARCH_FAULT) {
+      Serial.println(F("ERROR: Search movement or camera request failed."));
+      return false;
+    }
+    if (result != SEARCH_FOUND) {
+      Serial.print(F("ERROR: Search ended after delivering ")); Serial.print(removed_count);
+      Serial.print(F(" of ")); Serial.println(MAX_BLOCKS);
+      return false;
+    }
+    if (!removeBlock(tag, removed_ids, removed_count)) {
+      Serial.println(F("ERROR: Block removal interrupted."));
+      return false;
+    }
+    removed_ids[removed_count] = tag.id;
+    Serial.print(F("Blocks removed: ")); Serial.println(removed_count + 1);
+  }
+
+  if (returnToStart()) return true;
+  Serial.println(F("ERROR: Could not return to the starting pose."));
+  return false;
 }
