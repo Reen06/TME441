@@ -39,6 +39,8 @@ Tape a 50 × 25 cm return area outside the bottom edge between home and Tag 3, f
 
 The robot maps cubes during its search. Before the first organized pickup, it takes one local scan for nearby obstacles if it has room to turn. While carrying, it checks the swept footprint against the mapped cubes and updates the map from camera readings. The robot tries unused slots in order and sets the cube down facing out of the field. The planned push is centred on one of the four slots at `(57, -12.5)`, `(69, -12.5)`, `(81, -12.5)`, or `(93, -12.5)` cm.
 
+`RETURN_DROP_Y_OFFSET_CM` applies a −20 cm correction to the commanded drop target, so a slot at `y = -12.5` uses `y = -32.5` in the motion plan. The drop and flip tape checks use the corrected field estimate.
+
 The search skips cubes whose tags place them in the return area and reserves any drop slots they overlap. Sonar is used on pickup and flip approaches, during the search, and on the drive home.
 
 Measure the claw's loaded reach and how far a cube moves outward per flip. Update `CARRY_BLOCK_FORWARD_CM` and `FLIP_CUBE_FORWARD_CM` to centre the final push on each slot. The planner estimates cube travel by subtracting the final flip's reverse distance and the cube's estimated outward motion from the final forward drive. Check `CARRY_SWEEP_RADIUS_CM` against the loaded turning footprint.

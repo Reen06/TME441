@@ -212,7 +212,8 @@ bool blockFitsReturnArea() {
   const float heading_x = cos(robot_theta);
   const float heading_y = sin(robot_theta);
   const float x = robot_x + FLIPPED_BLOCK_REACH_CM * heading_x - GRAB_SHIFT_RIGHT_CM * heading_y;
-  const float y = robot_y + FLIPPED_BLOCK_REACH_CM * heading_y + GRAB_SHIFT_RIGHT_CM * heading_x;
+  const float field_y = robot_y - RETURN_DROP_Y_OFFSET_CM;
+  const float y = field_y + FLIPPED_BLOCK_REACH_CM * heading_y + GRAB_SHIFT_RIGHT_CM * heading_x;
   const float cube_travel = estimatedFinalPushTravelCM();
   const float pushed_x = x + cube_travel * heading_x;
   const float pushed_y = y + cube_travel * heading_y;
@@ -235,9 +236,10 @@ bool deliverToReturnArea(const int *removed_ids, int removed_count) {
     Serial.print(F("Carry: trying drop slot ")); Serial.println(slot + 1);
 
     const PointCM target = RETURN_SLOTS[slot];
+    const float commanded_y = target.y + RETURN_DROP_Y_OFFSET_CM;
     // Account for the claw offset and centre the planned push on the slot.
     const PointCM release = {target.x - GRAB_SHIFT_RIGHT_CM,
-                             target.y + FLIPPED_BLOCK_REACH_CM + 0.5f * estimatedFinalPushTravelCM()};
+                             commanded_y + FLIPPED_BLOCK_REACH_CM + 0.5f * estimatedFinalPushTravelCM()};
     const PointCM lane = {release.x, CARRY_LANE_Y_CM};
     if (!returnLaneClear(release)) {
       Serial.println(F("Carry: drop lane blocked by a mapped obstacle."));
@@ -271,7 +273,7 @@ bool deliverToReturnArea(const int *removed_ids, int removed_count) {
 
     const float lane_y = robot_y;
     const float travel = (lane_y - release.y) / -sin(robot_theta);
-    if (travel <= 0.0f || release.y <= 0.0f) return false;
+    if (travel <= 0.0f || release.y - RETURN_DROP_Y_OFFSET_CM <= 0.0f) return false;
     if (!moveWheels(travel, travel, CARRY_SPEED_CM_S)) return false;
     if (!blockFitsReturnArea()) {
       Serial.println(F("Predicted block placement crosses the return-area tape."));
@@ -279,8 +281,9 @@ bool deliverToReturnArea(const int *removed_ids, int removed_count) {
       continue;
     }
     Serial.print(F("Return area slot: ")); Serial.println(slot + 1);
+    Serial.print(F("Return slot commanded Y [cm]: ")); Serial.println(commanded_y);
     drop();
-    if (!flipDroppedBlock()) return false;
+    if (!flipDroppedBlock(true, -RETURN_DROP_Y_OFFSET_CM)) return false;
     used_return_slots[slot] = true;
     return true;
   }

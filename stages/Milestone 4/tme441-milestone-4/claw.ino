@@ -274,8 +274,8 @@ bool flipBlock() {
 
 // Retreat, centre the sensor on the cube, and approach to the estimated
 // first-flip clearance. Restore the claw offset before running the next flip.
-// Apply the field boundary only when starting from a localized field pose.
-bool lineUpNextFlip(float heading_rad, bool keep_inside_playpen) {
+// Use field_y_correction_cm for the tape check when keep_inside_playpen is true.
+bool lineUpNextFlip(float heading_rad, bool keep_inside_playpen, float field_y_correction_cm) {
   clawHome();
   Serial.print(F("Flip: backing up [cm]: ")); Serial.println(FLIP_REAPPROACH_BACK_CM);
   if (!faceHeading(heading_rad) || !driveDistance(-FLIP_REAPPROACH_BACK_CM) ||
@@ -286,20 +286,21 @@ bool lineUpNextFlip(float heading_rad, bool keep_inside_playpen) {
   const float max_travel_cm = FLIP_REAPPROACH_BACK_CM + FLIP_BACK_CM +
                               FLIP_CUBE_FORWARD_CM + BLOCK_HALF_WIDTH_CM;
   Serial.print(F("Flip: ultrasonic approach target [cm]: ")); Serial.println(stop_cm);
-  return approachBox(stop_cm, max_travel_cm, keep_inside_playpen) &&
+  return approachBox(stop_cm, max_travel_cm, keep_inside_playpen, field_y_correction_cm) &&
       sidestepRight(GRAB_SHIFT_RIGHT_CM, heading_rad);
 }
 
 // Tip a released block FLIPS_PER_DROP times and reacquire it between flips.
 // Push and back away with the claw in its final flip position. Return false
-// if a movement fails.
-bool flipDroppedBlock(bool keep_inside_playpen) {
+// if a movement fails. Pass keep_inside_playpen and field_y_correction_cm
+// to the sonar approach for the tape check.
+bool flipDroppedBlock(bool keep_inside_playpen, float field_y_correction_cm) {
   if (!driveDistance(-FLIP_STEP_BACK_CM)) return false;
   if (FLIP_STEP_TURN_DEG != 0.0f && !rotateCCW(FLIP_STEP_TURN_DEG)) return false;
 
   const float flip_heading = robot_theta;
   for (int flip = 1; flip <= FLIPS_PER_DROP; ++flip) {
-    if (flip > 1 && !lineUpNextFlip(flip_heading, keep_inside_playpen)) {
+    if (flip > 1 && !lineUpNextFlip(flip_heading, keep_inside_playpen, field_y_correction_cm)) {
       Serial.println(F("ERROR: Could not reposition for the next flip."));
       return false;
     }

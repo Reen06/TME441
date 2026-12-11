@@ -144,8 +144,10 @@ bool readGrabView(int tag_id, BlockView &view, TagPose &pose) {
 
 // Drive toward an aligned block until the sonar reads stop_cm. Limit wheel
 // travel to max_travel_cm and enforce the tape boundary in field coordinates
-// when keep_inside_playpen is true. Return false on a limit, stall or bad echo.
-bool approachBox(float stop_cm, float max_travel_cm, bool keep_inside_playpen) {
+// when keep_inside_playpen is true. Add field_y_correction_cm to the axle's
+// estimated Y for the tape check. Return false on a limit, stall or bad echo.
+bool approachBox(float stop_cm, float max_travel_cm, bool keep_inside_playpen,
+                 float field_y_correction_cm) {
   const float ticks_per_cm = ENCODER_TICKS_PER_WHEEL_REV / (PI * WHEEL_DIAMETER_CM);
   const long start_l = enc_l.read();
   const long start_r = enc_r.read();
@@ -186,7 +188,8 @@ bool approachBox(float stop_cm, float max_travel_cm, bool keep_inside_playpen) {
       // Allow for pose error at the starting corner while keeping the axle
       // from driving outward across the tape during an approach.
       if (keep_inside_playpen &&
-          distanceToEdge(robot_x, robot_y, robot_theta, -PICKUP_AXLE_INSET_CM) <= PICKUP_AXLE_INSET_CM) {
+          distanceToEdge(robot_x, robot_y + field_y_correction_cm, robot_theta,
+                         -PICKUP_AXLE_INSET_CM) <= PICKUP_AXLE_INSET_CM) {
         stopDriving();
         Serial.println(F("ERROR: Reached the playpen limit before the box."));
         return false;

@@ -64,7 +64,8 @@ DropRoute nearestEdge(float x, float y);
 bool runPlaypen();
 bool driveToBox(int tag_id);
 bool readGrabView(int tag_id, BlockView &view, TagPose &pose);
-bool approachBox(float stop_cm, float max_travel_cm, bool keep_inside_playpen);
+bool approachBox(float stop_cm, float max_travel_cm, bool keep_inside_playpen,
+                 float field_y_correction_cm = 0.0f);
 void stopDriving();
 bool driveDistance(float distance_cm);
 bool sidestepRight(float right_cm, float heading_rad);
@@ -91,7 +92,7 @@ void clawHome();
 bool moveToGrabPosition(int tag_id);
 void pickUp();
 void drop();
-bool flipDroppedBlock(bool keep_inside_playpen = true);
+bool flipDroppedBlock(bool keep_inside_playpen = true, float field_y_correction_cm = 0.0f);
 bool flipBlock();
 bool syncMoveBack(float arm_percent, float arm_seconds, float assy_revs,
                   float assy_seconds, float back_at, float back_cm);

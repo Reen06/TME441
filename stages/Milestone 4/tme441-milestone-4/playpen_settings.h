@@ -42,6 +42,7 @@ const float CAMERA_YAW_DEG = 0.0f;  // Positive when the camera points left.
 const float RETURN_X_MIN_CM = 50.0f;
 const float RETURN_X_MAX_CM = 100.0f;
 const float RETURN_Y_MIN_CM = -25.0f;
+const float RETURN_DROP_Y_OFFSET_CM = -20.0f;  // Added to the commanded drop target Y.
 const PointCM RETURN_SLOTS[MAX_BLOCKS] = {
   {57.0f, -12.5f}, {69.0f, -12.5f}, {81.0f, -12.5f}, {93.0f, -12.5f}
 };
