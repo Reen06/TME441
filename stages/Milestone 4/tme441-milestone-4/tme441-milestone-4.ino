@@ -51,7 +51,7 @@ struct DropRoute {
 // Explicit declarations avoid Arduino's automatic struct-prototype issue.
 TagPose measureTag(const HUSKYLENSResult &result);
 TagPose rangeAndHeadingToTag(int tag_id, BlockView *block_view = nullptr);
-TagPose findPlaypenTag(const int *removed_ids, int removed_count);
+TagPose findPlaypenTag(const int *removed_ids, int removed_count, TagPose *range_recheck = nullptr);
 PointCM tagFieldPosition(const TagPose &tag, float beyond_face_cm);
 bool initTagCamera();
 void printTagDiagnostics();

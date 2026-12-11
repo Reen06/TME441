@@ -30,8 +30,8 @@ float FLIP_BACK_CM = 5.0f;        // [cm]  how far the robot backs up during the
 float FLIP_ASSY_TIME = 0.5f;      // [s]   how long the assembly takes
 const int FLIPS_PER_DROP = 2;
 const float FLIP_CUBE_FORWARD_CM = 2.0f;  // Estimated outward travel of the cube per flip.
-const float FLIP_REAPPROACH_BACK_CM = 30.0f;  // Extra backup before ranging the cube for the next flip.
-const float FLIP_FINAL_PUSH_CM = 11.0f;  // Forward travel with the claw after the final flip.
+const float FLIP_REAPPROACH_BACK_CM = 20.0f;  // Extra backup before ranging the cube for the next flip.
+const float FLIP_FINAL_PUSH_CM = 20.0f;  // Forward travel with the claw after the final flip.
 const float FLIP_FINAL_BACK_CM = 7.5f;   // Reverse travel before raising the claw.
 
 // ---------------- Directions ----------------

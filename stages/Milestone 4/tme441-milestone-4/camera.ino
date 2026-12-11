@@ -187,8 +187,10 @@ PointCM tagFieldPosition(const TagPose &tag, float beyond_face_cm) {
 }
 
 // Return the first eligible cube in camera report order while mapping the frame.
-// Skip the removed_count completed IDs in removed_ids. Status follows TagPose.
-TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
+// Skip the removed_count completed IDs. If range_recheck is supplied, record
+// an earlier out-of-field estimate for the caller to verify. Status follows TagPose.
+TagPose findPlaypenTag(const int *removed_ids, int removed_count, TagPose *range_recheck) {
+  if (range_recheck) *range_recheck = {};
   updateOdometry();
   if (!cam.requestBlocks()) {
     Serial.println(F("ERROR: HuskyLens block request failed."));
@@ -230,7 +232,12 @@ TagPose findPlaypenTag(const int *removed_ids, int removed_count) {
       continue;
     }
     if (!insidePlaypen(face.x, face.y, -TAG_EDGE_TOLERANCE_CM)) {
-      logVisibleTag(result.ID, pose.range, F("estimated outside field"));
+      if (range_recheck && range_recheck->status == 0 && first.status == 0) {
+        *range_recheck = pose;
+        logVisibleTag(result.ID, pose.range, F("estimated outside field, checking range"));
+      } else {
+        logVisibleTag(result.ID, pose.range, F("estimated outside field"));
+      }
       continue;
     }
     logVisibleTag(result.ID, pose.range, F("pickup candidate"));

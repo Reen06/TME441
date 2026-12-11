@@ -11,6 +11,8 @@ const float SEARCH_CLEARANCE_CM = 22.0f;
 const float SEARCH_SPEED_CM_S = 10.0f;
 const int MAX_STATION_STEPS = 18;
 const unsigned long SCAN_SETTLE_MS = 150UL;
+const float TAG_RECHECK_SONAR_MAX_CM = 50.0f;  // Observed cube tag detection range.
+const float TAG_RECHECK_BEARING_TOL_DEG = 8.0f;
 
 // Test whether a point in cm is within the square with the given inset.
 // A negative inset allows tolerance in the estimate of a tag's location.
@@ -45,6 +47,47 @@ DropRoute nearestEdge(float x, float y) {
   return route;
 }
 
+// Look for a pickup target and verify an out-of-field estimate by turning
+// toward its tag and comparing with the front sonar. Restore the starting
+// heading if the recheck fails so the search can continue its original leg.
+TagPose findSearchTag(const int *removed_ids, int removed_count) {
+  TagPose recheck;
+  const TagPose candidate = findPlaypenTag(removed_ids, removed_count, &recheck);
+  if (recheck.status != 1) return candidate;
+
+  const int tag_id = recheck.id;
+  const float original_range = recheck.range;
+  const float starting_heading = robot_theta;
+  for (int turn = 0; turn < 2; ++turn) {
+    if (!faceHeading(robot_theta + recheck.heading * PI / 180.0f)) {
+      return {-1, tag_id, 0.0f, 0.0f};
+    }
+    odometryDelay(SCAN_SETTLE_MS);
+    BlockView view;
+    recheck = rangeAndHeadingToTag(tag_id, &view);
+    if (recheck.status < 0) return recheck;
+    if (recheck.status == 0 || fabs(recheck.heading) <= TAG_RECHECK_BEARING_TOL_DEG) break;
+  }
+
+  if (recheck.status == 1 && fabs(recheck.heading) <= TAG_RECHECK_BEARING_TOL_DEG) {
+    const float clearance = ultrasonicRangeCM();
+    if (clearance > 0.0f && clearance <= TAG_RECHECK_SONAR_MAX_CM) {
+      recheck.range = clearance / cos(recheck.heading * PI / 180.0f);
+      const PointCM face = tagFieldPosition(recheck, 0.0f);
+      const PointCM centre = tagFieldPosition(recheck, BLOCK_HALF_WIDTH_CM);
+      if (insidePlaypen(face.x, face.y, 0.0f) && insidePlaypen(centre.x, centre.y, 0.0f)) {
+        if (ORGANIZE_BLOCKS) rememberBlock(tag_id, centre.x, centre.y, recheck.range);
+        logVisibleTag(tag_id, recheck.range, F("pickup candidate, range confirmed by sonar"));
+        return recheck;
+      }
+    }
+  }
+
+  logVisibleTag(tag_id, original_range, F("range recheck could not confirm cube inside field"));
+  if (!faceHeading(starting_heading)) return {-1, tag_id, 0.0f, 0.0f};
+  return candidate;
+}
+
 // Scan for tags from the current pose. Record a completed turn in last_scan
 // so a blocked leg does not trigger another full turn from the same spot.
 // In map_only mode, keep scanning after a tag is found.
@@ -55,7 +98,7 @@ SearchResult scanForBlocks(const int *removed_ids, int removed_count, TagPose &t
   for (int angle = 0; angle < 360; angle += SCAN_STEP_DEG) {
     if (!faceHeading(initial_heading + angle * PI / 180.0f)) return SEARCH_FAULT;
     odometryDelay(SCAN_SETTLE_MS);
-    tag = findPlaypenTag(removed_ids, removed_count);
+    tag = map_only ? findPlaypenTag(removed_ids, removed_count) : findSearchTag(removed_ids, removed_count);
     if (tag.status < 0) return SEARCH_FAULT;
     if (tag.status > 0 && !map_only) return SEARCH_FOUND;
   }
@@ -79,7 +122,7 @@ SearchResult searchStation(float x, float y, const int *removed_ids, int removed
 
     if (!faceHeading(atan2(dy, dx))) return SEARCH_FAULT;
     odometryDelay(SCAN_SETTLE_MS);
-    tag = findPlaypenTag(removed_ids, removed_count);
+    tag = findSearchTag(removed_ids, removed_count);
     if (tag.status < 0) return SEARCH_FAULT;
     if (tag.status > 0) return SEARCH_FOUND;
 
@@ -255,7 +298,7 @@ SearchResult findNextBlock(const int *removed_ids, int removed_count, TagPose &t
     if (result != SEARCH_CLEAR) return result;
   } else {
     // At a fixed corner start, inspect the direction the robot already faces.
-    tag = findPlaypenTag(removed_ids, removed_count);
+    tag = findSearchTag(removed_ids, removed_count);
     if (tag.status < 0) return SEARCH_FAULT;
     if (tag.status > 0) return SEARCH_FOUND;
   }

@@ -201,15 +201,21 @@ bool returnLaneClear(PointCM release) {
   return true;
 }
 
-// Check the predicted cube position at release's heading after the flips
-// and at the farthest point it could reach during the final push.
+// Estimate cube travel in cm during the final drive. First close the gap
+// created by backing up during the last flip and by the cube moving outward.
+float estimatedFinalPushTravelCM() {
+  return max(0.0f, FLIP_FINAL_PUSH_CM - FLIP_BACK_CM - FLIP_CUBE_FORWARD_CM);
+}
+
+// Check the predicted cube footprint at the start and end of the final push.
 bool blockFitsReturnArea() {
   const float heading_x = cos(robot_theta);
   const float heading_y = sin(robot_theta);
   const float x = robot_x + FLIPPED_BLOCK_REACH_CM * heading_x - GRAB_SHIFT_RIGHT_CM * heading_y;
   const float y = robot_y + FLIPPED_BLOCK_REACH_CM * heading_y + GRAB_SHIFT_RIGHT_CM * heading_x;
-  const float pushed_x = x + FLIP_FINAL_PUSH_CM * heading_x;
-  const float pushed_y = y + FLIP_FINAL_PUSH_CM * heading_y;
+  const float cube_travel = estimatedFinalPushTravelCM();
+  const float pushed_x = x + cube_travel * heading_x;
+  const float pushed_y = y + cube_travel * heading_y;
   const float radius = sqrt(2.0f) * BLOCK_HALF_WIDTH_CM;
   return min(x, pushed_x) - radius >= RETURN_X_MIN_CM && max(x, pushed_x) + radius <= RETURN_X_MAX_CM &&
       min(y, pushed_y) - radius >= RETURN_Y_MIN_CM && max(y, pushed_y) + radius <= 0.0f;
@@ -231,7 +237,7 @@ bool deliverToReturnArea(const int *removed_ids, int removed_count) {
     const PointCM target = RETURN_SLOTS[slot];
     // Account for the claw offset and centre the planned push on the slot.
     const PointCM release = {target.x - GRAB_SHIFT_RIGHT_CM,
-                             target.y + FLIPPED_BLOCK_REACH_CM + 0.5f * FLIP_FINAL_PUSH_CM};
+                             target.y + FLIPPED_BLOCK_REACH_CM + 0.5f * estimatedFinalPushTravelCM()};
     const PointCM lane = {release.x, CARRY_LANE_Y_CM};
     if (!returnLaneClear(release)) {
       Serial.println(F("Carry: drop lane blocked by a mapped obstacle."));
